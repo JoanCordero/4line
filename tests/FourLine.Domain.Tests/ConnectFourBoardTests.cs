@@ -88,7 +88,6 @@ public class ConnectFourBoardTests
         Assert.Equal(0, board.GetCell(6, 3));
         Assert.Equal(1, board.CurrentPlayer);
     }
-}
 
 [Fact]
 public void RecuperarEstadoExistente()
@@ -133,4 +132,6 @@ public void RechazarEstadoConFichaFlotante()
     Assert.Throws<ArgumentException>(() =>
         new ConnectFourBoard(state, 1)
     );
+}
+
 }
