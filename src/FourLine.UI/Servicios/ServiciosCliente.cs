@@ -16,6 +16,7 @@ public static class ServiciosCliente
         services.AddHttpClient(ApiCliente.NombreHttpClient, c => c.BaseAddress = new Uri(urlApi));
         services.AddSingleton<JugadorActual>();
         services.AddScoped<ApiCliente>();
+        services.AddTransient<SincronizacionCliente>();
 
         return services;
     }

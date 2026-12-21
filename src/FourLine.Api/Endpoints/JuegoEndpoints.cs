@@ -1,11 +1,13 @@
+using FourLine.Api.Hubs;
 using FourLine.Contracts;
 using FourLine.Infrastructure;
 using FourLine.Infrastructure.Sesiones;
+using Microsoft.AspNetCore.SignalR;
 
 namespace FourLine.Api.Endpoints;
 
 /// <summary>
-/// API HTTP de sesiones (HU-05).
+/// API HTTP de sesiones (HU-05 y HU-06).
 /// </summary>
 public static class JuegoEndpoints
 {
@@ -43,7 +45,45 @@ public static class JuegoEndpoints
             return Results.Ok(await sesiones.ObtenerAsync(codigo, ct));
         });
 
+        // HU-06
+        api.MapPost("/sesiones/{codigo}/unirse", async (
+            string codigo,
+            HttpContext http,
+            SesionService sesiones,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.UnirseAsync(codigo, idJugador, ct);
+            await AnunciarSesionAsync(hub, sesion);
+            return Results.Ok(sesion);
+        });
+
+        api.MapPost("/sesiones/{codigo}/confirmar", async (
+            string codigo,
+            HttpContext http,
+            SesionService sesiones,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.ConfirmarAsync(codigo, idJugador, ct);
+            await AnunciarSesionAsync(hub, sesion);
+            return Results.Ok(sesion);
+        });
+
         return app;
+    }
+
+    private static Task AnunciarSesionAsync(IHubContext<JuegoHub> hub, SesionDto sesion)
+    {
+        return hub.Clients
+            .Group(JuegoHub.GrupoSesion(sesion.Codigo))
+            .SendAsync(SincronizacionHub.EventoSesionActualizada, sesion.Codigo);
     }
 
     private static IResult SinIdentidad()

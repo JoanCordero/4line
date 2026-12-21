@@ -31,6 +31,22 @@
             </button>
         </div>
 
+        @* HU-06 *@
+        <form class="fl-card" @onsubmit="UnirseAsync">
+            <h2>Ingresar con código</h2>
+            <input class="fl-input"
+                   placeholder="ABC234"
+                   maxlength="6"
+                   autocapitalize="characters"
+                   autocomplete="off"
+                   aria-label="Código de la sala"
+                   @bind="codigo"
+                   @bind:event="oninput" />
+            <button type="submit" class="fl-button" disabled="@(ocupado || (codigo ?? "").Trim().Length != 6)">
+                Unirme
+            </button>
+        </form>
+
         @if (error is not null)
         {
             <p class="fl-error" role="alert">@error</p>
@@ -39,6 +55,7 @@
 </section>
 
 @code {
+    private string? codigo;
     private string? error;
     private bool ocupado;
 
@@ -51,6 +68,15 @@
         await EjecutarAsync(async () =>
         {
             var sesion = await Api.CrearSesionAsync();
+            Nav.NavigateTo($"sala/{sesion.Codigo}");
+        });
+    }
+
+    private async Task UnirseAsync()
+    {
+        await EjecutarAsync(async () =>
+        {
+            var sesion = await Api.UnirseAsync(codigo!.Trim().ToUpperInvariant());
             Nav.NavigateTo($"sala/{sesion.Codigo}");
         });
     }

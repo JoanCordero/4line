@@ -40,6 +40,16 @@ public sealed class ApiCliente
         return EnviarAsync<SesionDto>(HttpMethod.Get, $"api/sesiones/{Uri.EscapeDataString(codigo)}", null, ct);
     }
 
+    public Task<SesionDto> UnirseAsync(string codigo, CancellationToken ct = default)
+    {
+        return EnviarAsync<SesionDto>(HttpMethod.Post, $"api/sesiones/{Uri.EscapeDataString(codigo)}/unirse", null, ct);
+    }
+
+    public Task<SesionDto> ConfirmarAsync(string codigo, CancellationToken ct = default)
+    {
+        return EnviarAsync<SesionDto>(HttpMethod.Post, $"api/sesiones/{Uri.EscapeDataString(codigo)}/confirmar", null, ct);
+    }
+
     private async Task<T> EnviarAsync<T>(HttpMethod metodo, string ruta, object? cuerpo, CancellationToken ct)
     {
         using var mensaje = Crear(metodo, ruta, cuerpo);
