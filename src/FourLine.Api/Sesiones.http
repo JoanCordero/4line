@@ -1,0 +1,59 @@
+### HU-04, HU-05 y HU-06: pruebas manuales de la API
+### Abrir en Visual Studio / VS Code (REST Client) y ejecutar en orden.
+
+@api = https://localhost:7052
+@joan = 00000000-0000-4000-8000-000000000001
+@jimena = 00000000-0000-4000-8000-000000000002
+
+### Jugadores de prueba (solo con FourLine:PermitirIdentidadesPrueba = true)
+GET {{api}}/api/jugadores
+
+### HU-05: Joan crea la sala (copiar el "codigo" de la respuesta)
+POST {{api}}/api/sesiones
+X-Jugador-Id: {{joan}}
+
+### Reemplazar por el codigo recibido
+@codigo = ABC234
+
+### HU-06: Jimena se une con el codigo
+POST {{api}}/api/sesiones/{{codigo}}/unirse
+X-Jugador-Id: {{jimena}}
+
+### HU-06: ambos confirman (el segundo inicia la partida)
+POST {{api}}/api/sesiones/{{codigo}}/confirmar
+X-Jugador-Id: {{joan}}
+
+###
+POST {{api}}/api/sesiones/{{codigo}}/confirmar
+X-Jugador-Id: {{jimena}}
+
+### Consultar la sala (copiar "idPartidaActual")
+GET {{api}}/api/sesiones/{{codigo}}
+
+@partida = 00000000-0000-0000-0000-000000000000
+
+### HU-04: estado confirmado
+GET {{api}}/api/partidas/{{partida}}
+X-Jugador-Id: {{jimena}}
+
+### HU-04: jugada de Joan (version 0). Ejecutarla DOS veces:
+### la segunda responde "Repetida" y no duplica el movimiento.
+POST {{api}}/api/partidas/{{partida}}/jugadas
+X-Jugador-Id: {{joan}}
+Content-Type: application/json
+
+{ "idAccion": "22222222-2222-4222-8222-222222222222", "columna": 4, "version": 0 }
+
+### HU-04: jugada fuera de turno (Joan otra vez) -> 409 FueraDeTurno
+POST {{api}}/api/partidas/{{partida}}/jugadas
+X-Jugador-Id: {{joan}}
+Content-Type: application/json
+
+{ "idAccion": "33333333-3333-4333-8333-333333333333", "columna": 5, "version": 1 }
+
+### HU-04: version vieja (Jimena todavia veia la 0) -> 409 EstadoDesactualizado
+POST {{api}}/api/partidas/{{partida}}/jugadas
+X-Jugador-Id: {{jimena}}
+Content-Type: application/json
+
+{ "idAccion": "44444444-4444-4444-8444-444444444444", "columna": 4, "version": 0 }

@@ -1,0 +1,51 @@
+using System.Text.Json.Serialization;
+
+namespace FourLine.Contracts;
+
+/// <summary>
+/// Estado confirmado por el servidor. El cliente solo lo representa.
+/// Tablero: filas de arriba hacia abajo, 0 = vacia, 1 y 2 = posicion del jugador.
+/// </summary>
+public sealed record EstadoPartidaDto(
+    Guid IdPartida,
+    Guid IdSesion,
+    int NumeroPartida,
+    string Estado,
+    int Version,
+    int[][] Tablero,
+    int? TurnoPosicion,
+    int? GanadorPosicion,
+    bool Empate,
+    IReadOnlyList<ParticipanteDto> Participantes,
+    UltimaJugadaDto? UltimaJugada);
+
+public sealed record UltimaJugadaDto(int NumeroJugada, int Posicion, int Columna, int Fila);
+
+/// <summary>
+/// Accion de Cuatro en Linea enviada por el cliente.
+/// IdAccion lo genera el cliente una sola vez por intento de jugada y se
+/// reutiliza en los reintentos, para que el servidor no duplique la jugada.
+/// Version es la version del estado que el cliente estaba viendo.
+/// </summary>
+public sealed record JugadaRequest(Guid IdAccion, int Columna, int Version);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ResultadoJugada>))]
+public enum ResultadoJugada
+{
+    Aplicada,
+    Repetida,
+    EstadoDesactualizado,
+    FueraDeTurno,
+    Invalida,
+    PartidaFinalizada,
+    NoParticipante,
+    NoEncontrada
+}
+
+public sealed record JugadaResponse(
+    ResultadoJugada Resultado,
+    string Mensaje,
+    EstadoPartidaDto? Estado)
+{
+    public bool Aplicada => Resultado == ResultadoJugada.Aplicada;
+}

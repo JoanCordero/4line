@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using FourLine.Api.Endpoints;
 using FourLine.Api.Hubs;
 using FourLine.Contracts;
+using FourLine.Infrastructure.Partidas;
 using FourLine.Infrastructure.Persistence;
 using FourLine.Infrastructure.Sesiones;
 
@@ -16,6 +17,7 @@ builder.Services.AddDbContext<FourLineDbContext>(options =>
 );
 
 builder.Services.AddScoped<SesionService>();
+builder.Services.AddScoped<PartidaService>();
 builder.Services.AddSignalR();
 
 // El cliente web (Blazor WASM) corre en otro origen que la API.
@@ -60,7 +62,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-// HU-05 y HU-06
+// HU-04, HU-05 y HU-06
 app.MapJuegoEndpoints();
 app.MapHub<JuegoHub>(SincronizacionHub.Ruta);
 

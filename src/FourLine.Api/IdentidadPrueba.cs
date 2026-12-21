@@ -1,4 +1,5 @@
 using FourLine.Contracts;
+using Microsoft.AspNetCore.SignalR;
 
 namespace FourLine.Api;
 
@@ -10,6 +11,8 @@ namespace FourLine.Api;
 /// </summary>
 public static class IdentidadPrueba
 {
+    public const string ParametroHub = "jugador";
+
     public static bool Permitida(IConfiguration config)
     {
         return config.GetValue("FourLine:PermitirIdentidadesPrueba", false);
@@ -25,4 +28,18 @@ public static class IdentidadPrueba
         return Guid.TryParse(http.Request.Headers[EncabezadosApi.Jugador], out var id) ? id : null;
     }
 
+    public static Guid? DesdeHub(HubCallerContext contexto)
+    {
+        var http = contexto.GetHttpContext();
+
+        if (http is null)
+            return null;
+
+        var config = http.RequestServices.GetRequiredService<IConfiguration>();
+
+        if (!Permitida(config))
+            return null;
+
+        return Guid.TryParse(http.Request.Query[ParametroHub], out var id) ? id : null;
+    }
 }

@@ -169,7 +169,11 @@
     private void IrAPartidaSiInicio()
     {
         // CA-06.2: al confirmar ambos, se inicia la primera partida.
-        // La pantalla de la partida se agrega en HU-04.
+        if (sesion is { Estado: EstadosSesion.EnCurso or EstadosSesion.Finalizada, IdPartidaActual: Guid id }
+            && Soy is not null)
+        {
+            Nav.NavigateTo($"partida/{id}");
+        }
     }
 
     public async ValueTask DisposeAsync()

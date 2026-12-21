@@ -1,13 +1,14 @@
 using FourLine.Api.Hubs;
 using FourLine.Contracts;
 using FourLine.Infrastructure;
+using FourLine.Infrastructure.Partidas;
 using FourLine.Infrastructure.Sesiones;
 using Microsoft.AspNetCore.SignalR;
 
 namespace FourLine.Api.Endpoints;
 
 /// <summary>
-/// API HTTP de sesiones (HU-05 y HU-06).
+/// HU-04, HU-05 y HU-06: API HTTP de sesiones y jugadas.
 /// </summary>
 public static class JuegoEndpoints
 {
@@ -74,6 +75,55 @@ public static class JuegoEndpoints
             var sesion = await sesiones.ConfirmarAsync(codigo, idJugador, ct);
             await AnunciarSesionAsync(hub, sesion);
             return Results.Ok(sesion);
+        });
+
+        // HU-04
+        api.MapGet("/partidas/{idPartida:guid}", async (
+            Guid idPartida,
+            HttpContext http,
+            PartidaService partidas,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            return Results.Ok(await partidas.ObtenerEstadoAsync(idPartida, idJugador, ct));
+        });
+
+        api.MapPost("/partidas/{idPartida:guid}/jugadas", async (
+            Guid idPartida,
+            JugadaRequest solicitud,
+            HttpContext http,
+            PartidaService partidas,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var respuesta = await partidas.JugarAsync(idPartida, idJugador, solicitud, ct);
+
+            if (respuesta.Aplicada && respuesta.Estado is not null)
+            {
+                // El cambio ya esta guardado: recien ahora se anuncia (RNF-03).
+                await hub.Clients
+                    .Group(JuegoHub.GrupoPartida(idPartida))
+                    .SendAsync(
+                        SincronizacionHub.EventoPartidaActualizada,
+                        idPartida,
+                        respuesta.Estado.Version,
+                        ct);
+            }
+
+            return respuesta.Resultado switch
+            {
+                ResultadoJugada.Aplicada => Results.Ok(respuesta),
+                ResultadoJugada.Repetida => Results.Ok(respuesta),
+                ResultadoJugada.NoParticipante => Results.Json(respuesta, statusCode: StatusCodes.Status403Forbidden),
+                ResultadoJugada.NoEncontrada => Results.NotFound(respuesta),
+                ResultadoJugada.Invalida => Results.UnprocessableEntity(respuesta),
+                _ => Results.Conflict(respuesta)
+            };
         });
 
         return app;
