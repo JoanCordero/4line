@@ -25,26 +25,37 @@ juego {
     cantidad_jugadores
 }
 
-partida {
-    pk id_partida,
-    fk id_juego,
-    fk id_sesion,
-    fecha
+Partida {
+    PK id_partida
+    FK id_juego
+    FK id_sesion
+    numero_partida
+    fecha_inicio
+    fecha_fin
+    estado
+    configuracion
 }
 
 EstadoPartida {
-    pk id_estadopartida,
-    fk id_partida
-
+    PK, FK id_partida
+    FK id_participante_turno
+    tablero
+    version
+    fecha_actualizacion
 }
 
-jugada {
-    pk id_jugada,
-    fk id_jugador,
-    turno
+Jugada {
+    PK id_jugada
+    FK id_partida
+    FK id_participante
+    numero_jugada
+    accion
+    fecha_jugada
 }
 
-resultado {
-    id_resultado,
-    fk id_juego
+Resultado {
+    PK id_resultado
+    FK id_partida
+    FK id_participante
+    resultado
 }
