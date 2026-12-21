@@ -1,0 +1,78 @@
+@page "/"
+@namespace FourLine.UI.Pages
+@using FourLine.UI.Components
+@using FourLine.UI.Servicios
+@implements IDisposable
+@inject ApiCliente Api
+@inject JugadorActual Actual
+@inject NavigationManager Nav
+
+<PageTitle>4LINE</PageTitle>
+
+<section class="fl-page">
+    <h1 class="fl-title">4LINE</h1>
+
+    @if (!Actual.Elegido)
+    {
+        <SelectorJugador />
+    }
+    else
+    {
+        <p class="fl-muted">
+            Jugando como <strong>@Actual.Jugador!.NombreUsuario</strong>
+        </p>
+
+        @* HU-05 *@
+        <div class="fl-card">
+            <h2>Crear sala</h2>
+            <p class="fl-muted">Cuatro en Línea · 1 partida</p>
+            <button type="button" class="fl-button" disabled="@ocupado" @onclick="CrearAsync">
+                Crear sala
+            </button>
+        </div>
+
+        @if (error is not null)
+        {
+            <p class="fl-error" role="alert">@error</p>
+        }
+    }
+</section>
+
+@code {
+    private string? error;
+    private bool ocupado;
+
+    protected override void OnInitialized() => Actual.Cambio += Refrescar;
+
+    private void Refrescar() => InvokeAsync(StateHasChanged);
+
+    private async Task CrearAsync()
+    {
+        await EjecutarAsync(async () =>
+        {
+            var sesion = await Api.CrearSesionAsync();
+            Nav.NavigateTo($"sala/{sesion.Codigo}");
+        });
+    }
+
+    private async Task EjecutarAsync(Func<Task> accion)
+    {
+        ocupado = true;
+        error = null;
+
+        try
+        {
+            await accion();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    public void Dispose() => Actual.Cambio -= Refrescar;
+}

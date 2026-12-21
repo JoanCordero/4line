@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+using FourLine.UI.Servicios;
+using Microsoft.Extensions.Logging;
 
 namespace FourLine.Mobile;
 
@@ -15,6 +16,7 @@ public static class MauiProgram
 			});
 
 		builder.Services.AddMauiBlazorWebView();
+		builder.Services.AddFourLineCliente(ConfiguracionApi.UrlApi);
 
 #if DEBUG
 		builder.Services.AddBlazorWebViewDeveloperTools();

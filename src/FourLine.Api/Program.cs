@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using FourLine.Api.Endpoints;
 using FourLine.Infrastructure.Persistence;
+using FourLine.Infrastructure.Sesiones;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +12,30 @@ builder.Services.AddDbContext<FourLineDbContext>(options =>
         builder.Configuration.GetConnectionString("FourLineDb")
     )
 );
+
+builder.Services.AddScoped<SesionService>();
+
+// El cliente web (Blazor WASM) corre en otro origen que la API.
+// Los origenes permitidos se configuran en FourLine:OrigenesCliente.
+const string PoliticaClientes = "Clientes4Line";
+var origenes = builder.Configuration
+    .GetSection("FourLine:OrigenesCliente")
+    .Get<string[]>() ?? [];
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(PoliticaClientes, policy =>
+    {
+        if (builder.Environment.IsDevelopment())
+            policy.SetIsOriginAllowed(_ => true);
+        else
+            policy.WithOrigins(origenes);
+
+        policy.AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
 
 builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -25,9 +51,14 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseCors(PoliticaClientes);
+
 app.UseAuthorization();
 
 app.MapControllers();
+
+// HU-05
+app.MapJuegoEndpoints();
 
 
 if (app.Environment.IsDevelopment())

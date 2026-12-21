@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FourLine.Domain\FourLine.Domain.csproj" />
+    <ProjectReference Include="..\FourLine.Contracts\FourLine.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -13,5 +14,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FourLine.Infrastructure.Tests" />
+  </ItemGroup>
 
 </Project>

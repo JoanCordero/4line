@@ -1,0 +1,53 @@
+@namespace FourLine.UI.Components
+@using FourLine.Contracts
+@using FourLine.UI.Servicios
+@inject ApiCliente Api
+@inject JugadorActual Actual
+
+@* Sprint 1: identidades de prueba de desarrollo. Se reemplaza en HU-19. *@
+<div class="fl-card">
+    <h2>¿Quién juega en este dispositivo?</h2>
+    <p class="fl-muted">Identidades de prueba del entorno de desarrollo.</p>
+
+    @if (error is not null)
+    {
+        <p class="fl-error" role="alert">@error</p>
+        <button type="button" class="fl-button" @onclick="CargarAsync">Reintentar</button>
+    }
+    else if (jugadores is null)
+    {
+        <p class="fl-muted">Cargando jugadores...</p>
+    }
+    else
+    {
+        <div class="fl-options">
+            @foreach (var j in jugadores)
+            {
+                <button type="button" class="fl-button fl-secondary" @onclick="() => Actual.Elegir(j)">
+                    @j.NombreUsuario
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<JugadorDto>? jugadores;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        error = null;
+
+        try
+        {
+            jugadores = await Api.ListarJugadoresAsync();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            error = $"No se pudo contactar la API ({Api.UrlBase}). {ex.Message}";
+        }
+    }
+}

@@ -1,0 +1,103 @@
+@page "/sala/{Codigo}"
+@namespace FourLine.UI.Pages
+@using FourLine.Contracts
+@using FourLine.UI.Components
+@using FourLine.UI.Servicios
+@implements IDisposable
+@inject ApiCliente Api
+@inject JugadorActual Actual
+
+<PageTitle>Sala @Codigo</PageTitle>
+
+<section class="fl-page">
+    <h1 class="fl-title">Sala de espera</h1>
+
+    @if (!Actual.Elegido)
+    {
+        <SelectorJugador />
+    }
+    else if (sesion is null)
+    {
+        <p class="fl-muted">@(error ?? "Cargando sala...")</p>
+    }
+    else
+    {
+        @* CA-05.1: codigo para compartir *@
+        <div class="fl-card fl-center">
+            <p class="fl-muted">Código de la sala</p>
+            <p class="fl-code" aria-label="Código de la sala">@sesion.Codigo</p>
+            <p class="fl-muted">@sesion.Juego · @sesion.CantidadPartidas partida · @TextoEstado</p>
+        </div>
+
+        @* CA-05.1: creador en la plaza 1 y una plaza libre *@
+        <div class="fl-card">
+            <h2>Jugadores</h2>
+            <ul class="fl-list">
+                @foreach (var p in sesion.Participantes)
+                {
+                    <li>
+                        <span>@(p.Posicion == 1 ? "●" : "◆") @p.NombreUsuario</span>
+                        <span class="@(p.Confirmado ? "fl-ok" : "fl-muted")">
+                            @(p.Confirmado ? "Confirmado" : "Sin confirmar")
+                        </span>
+                    </li>
+                }
+                @for (int i = 0; i < sesion.PlazasLibres; i++)
+                {
+                    <li class="fl-muted">Plaza libre: compartí el código</li>
+                }
+            </ul>
+        </div>
+
+        @if (error is not null)
+        {
+            <p class="fl-error" role="alert">@error</p>
+        }
+
+        <button type="button" class="fl-button fl-secondary" @onclick="RecargarAsync">Actualizar</button>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public string Codigo { get; set; } = string.Empty;
+
+    private SesionDto? sesion;
+    private string? error;
+
+    private string TextoEstado => sesion?.Estado switch
+    {
+        EstadosSesion.EnEspera => "Esperando jugador",
+        EstadosSesion.Lista => "Esperando confirmaciones",
+        EstadosSesion.EnCurso => "En curso",
+        EstadosSesion.Finalizada => "Finalizada",
+        _ => sesion?.Estado ?? string.Empty
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actual.Cambio += AlElegirJugador;
+
+        if (Actual.Elegido)
+            await RecargarAsync();
+    }
+
+    private void AlElegirJugador() => InvokeAsync(RecargarAsync);
+
+    private async Task RecargarAsync()
+    {
+        try
+        {
+            error = null;
+            sesion = await Api.ObtenerSesionAsync(Codigo);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            error = ex.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose() => Actual.Cambio -= AlElegirJugador;
+}

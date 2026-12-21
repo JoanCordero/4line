@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FourLine.Infrastructure\FourLine.Infrastructure.csproj" />
+    <ProjectReference Include="..\FourLine.Contracts\FourLine.Contracts.csproj" />
   </ItemGroup>
 
 </Project>
