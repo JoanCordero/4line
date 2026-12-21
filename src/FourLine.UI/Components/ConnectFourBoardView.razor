@@ -1,0 +1,148 @@
+@namespace FourLine.UI.Components
+@using Microsoft.AspNetCore.Components
+
+<section class="game-container">
+
+    <header class="game-header">
+        <h1>4LINE</h1>
+        <span class="connection">
+            @(Connected ? "Conectado" : "Sin conexión")
+        </span>
+    </header>
+
+    <p class="game-progress">
+        Cuatro en Línea · Partida @GameNumber de @TotalGames
+    </p>
+
+    <div class="players">
+        <div class="player player-one">
+            <strong>● @PlayerOne</strong>
+        </div>
+
+        <div class="player player-two">
+            <strong>◆ @PlayerTwo</strong>
+        </div>
+    </div>
+
+    <div class="game-board">
+
+        @for (int c = 0; c < 7; c++)
+        {
+            int column = c + 1;
+
+            <button type="button"
+                    class="board-column"
+                    aria-label="@($"Seleccionar columna {column}")"
+                    disabled="@(!CanPlay || Cells[0][c] != 0)"
+                    @onclick="() => ColumnSelected.InvokeAsync(column)">
+
+                <span class="column-number">@column</span>
+
+                @for (int r = 0; r < 6; r++)
+                {
+                    int cell = Cells[r][c];
+
+                    <span class="cell @GetCellClass(cell)">
+                        @GetSymbol(cell)
+                    </span>
+                }
+
+            </button>
+        }
+
+    </div>
+
+    <p class="game-status" role="status">
+        @StatusText
+    </p>
+
+</section>
+
+@code {
+    [Parameter]
+    public int[][] Cells { get; set; } =
+        Enumerable.Range(0, 6)
+            .Select(_ => new int[7])
+            .ToArray();
+
+    [Parameter]
+    public string PlayerOne { get; set; } = "Jugador 1";
+
+    [Parameter]
+    public string PlayerTwo { get; set; } = "Jugador 2";
+
+    [Parameter]
+    public int? CurrentPlayer { get; set; } = 1;
+
+    [Parameter]
+    public int LocalPlayer { get; set; } = 1;
+
+    [Parameter]
+    public int? Winner { get; set; }
+
+    [Parameter]
+    public bool IsDraw { get; set; }
+
+    [Parameter]
+    public bool Connected { get; set; } = true;
+
+    [Parameter]
+    public int GameNumber { get; set; } = 1;
+
+    [Parameter]
+    public int TotalGames { get; set; } = 1;
+
+    [Parameter]
+    public EventCallback<int> ColumnSelected { get; set; }
+
+    private bool CanPlay =>
+        Connected &&
+        CurrentPlayer == LocalPlayer &&
+        Winner == null &&
+        !IsDraw;
+
+    private string StatusText
+    {
+        get
+        {
+            if (Winner.HasValue)
+                return $"Ganador: {GetPlayerName(Winner.Value)}";
+
+            if (IsDraw)
+                return "La partida terminó en empate";
+
+            if (!Connected)
+                return "Esperando conexión...";
+
+            if (CurrentPlayer == LocalPlayer)
+                return "Tu turno. Seleccioná una columna.";
+
+            return "Esperando al contrincante...";
+        }
+    }
+
+    private string GetPlayerName(int player)
+    {
+        return player == 1 ? PlayerOne : PlayerTwo;
+    }
+
+    private string GetCellClass(int value)
+    {
+        return value switch
+        {
+            1 => "piece-one",
+            2 => "piece-two",
+            _ => "empty"
+        };
+    }
+
+    private string GetSymbol(int value)
+    {
+        return value switch
+        {
+            1 => "●",
+            2 => "◆",
+            _ => ""
+        };
+    }
+}

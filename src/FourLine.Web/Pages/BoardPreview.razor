@@ -1,0 +1,31 @@
+@page "/tablero"
+@using FourLine.UI.Components
+
+<ConnectFourBoardView
+    Cells="cells"
+    PlayerOne="Joan"
+    PlayerTwo="Jimena"
+    CurrentPlayer="1"
+    LocalPlayer="1"
+    ColumnSelected="SelectColumn" />
+
+<p style="text-align:center">@message</p>
+
+@code {
+    private int[][] cells =
+    {
+        new int[] {0,0,0,0,0,0,0},
+        new int[] {0,0,0,0,0,0,0},
+        new int[] {0,0,0,0,0,0,0},
+        new int[] {0,0,0,0,0,0,0},
+        new int[] {0,0,2,1,0,0,0},
+        new int[] {0,0,1,2,0,0,0}
+    };
+
+    private string message = "";
+
+    private void SelectColumn(int column)
+    {
+        message = $"Columna seleccionada: {column}";
+    }
+}
