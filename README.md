@@ -79,7 +79,7 @@ La arquitectura separa las interfaces gráficas, las reglas del juego y el acces
 
 Actualmente se encuentra implementado el motor de Cuatro en Línea, la infraestructura de persistencia y el componente visual compartido entre la aplicación web y Android.
 
-La integración de las jugadas con las sesiones reales y la sincronización multijugador todavía está pendiente.
+Las historias de Jimena agregan la creación de salas con código (HU-05), el ingreso por código con confirmación (HU-06) y la validación de jugadas en el servidor con sincronización por SignalR (HU-04). La guía de verificación está en [docs/sprint1/verificacion-hu-04-06.md](docs/sprint1/verificacion-hu-04-06.md).
 
 ## Instalación
 

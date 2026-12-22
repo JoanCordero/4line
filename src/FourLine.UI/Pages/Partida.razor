@@ -1,0 +1,149 @@
+@page "/partida/{IdPartida:guid}"
+@namespace FourLine.UI.Pages
+@using FourLine.Contracts
+@using FourLine.UI.Components
+@using FourLine.UI.Servicios
+@implements IAsyncDisposable
+@inject ApiCliente Api
+@inject JugadorActual Actual
+@inject SincronizacionCliente Sync
+
+<PageTitle>4LINE · Partida</PageTitle>
+
+@if (!Actual.Elegido)
+{
+    <section class="fl-page"><SelectorJugador /></section>
+}
+else if (estado is null)
+{
+    <section class="fl-page"><p class="fl-muted">@(aviso ?? "Cargando partida...")</p></section>
+}
+else
+{
+    <ConnectFourBoardView
+        Cells="estado.Tablero"
+        PlayerOne="@Nombre(1)"
+        PlayerTwo="@Nombre(2)"
+        CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
+        LocalPlayer="MiPosicion"
+        Winner="estado.GanadorPosicion"
+        IsDraw="estado.Empate"
+        Connected="Sync.Conectado"
+        GameNumber="estado.NumeroPartida"
+        TotalGames="1"
+        ColumnSelected="JugarAsync" />
+
+    @if (aviso is not null)
+    {
+        <p class="fl-center fl-muted" role="status">@aviso</p>
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid IdPartida { get; set; }
+
+    private EstadoPartidaDto? estado;
+    private string? aviso;
+    private bool enviando;
+
+    private int MiPosicion =>
+        estado?.Participantes.SingleOrDefault(p => p.IdJugador == Actual.Jugador?.IdJugador)?.Posicion ?? 0;
+
+    private string Nombre(int posicion) =>
+        estado?.Participantes.SingleOrDefault(p => p.Posicion == posicion)?.NombreUsuario ?? "—";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actual.Cambio += AlElegirJugador;
+        Sync.PartidaActualizada += AlAnunciarCambioAsync;
+        Sync.ConexionCambio += RecargarAsync;
+
+        if (Actual.Elegido)
+            await IniciarAsync();
+    }
+
+    private void AlElegirJugador() => InvokeAsync(IniciarAsync);
+
+    private async Task IniciarAsync()
+    {
+        await RecargarAsync();
+
+        try
+        {
+            await Sync.SeguirPartidaAsync(IdPartida);
+        }
+        catch (Exception ex)
+        {
+            aviso = $"Sin conexión en tiempo real: {ex.Message}";
+        }
+
+        StateHasChanged();
+    }
+
+    // SignalR solo avisa; el estado confirmado se pide por HTTP (CA-04.4).
+    private async Task AlAnunciarCambioAsync(Guid idPartida, int version)
+    {
+        if (idPartida == IdPartida && (estado is null || version > estado.Version))
+            await RecargarAsync();
+    }
+
+    private async Task RecargarAsync()
+    {
+        await InvokeAsync(async () =>
+        {
+            try
+            {
+                var nuevo = await Api.ObtenerPartidaAsync(IdPartida);
+
+                if (estado is null || nuevo.Version >= estado.Version)
+                    estado = nuevo;
+            }
+            catch (Exception ex) when (ex is ApiException or HttpRequestException)
+            {
+                aviso = ex.Message;
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private async Task JugarAsync(int columna)
+    {
+        if (estado is null || enviando)
+            return;
+
+        enviando = true;
+        aviso = null;
+
+        try
+        {
+            var respuesta = await Api.JugarAsync(IdPartida, columna, estado.Version);
+
+            // El cliente no impone el resultado: siempre adopta el estado
+            // confirmado que devuelve el servidor (CA-04.2 y CA-04.3).
+            if (respuesta.Estado is not null && respuesta.Estado.Version >= estado.Version)
+                estado = respuesta.Estado;
+
+            if (respuesta.Resultado != ResultadoJugada.Aplicada)
+                aviso = respuesta.Mensaje;
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            aviso = ex.Message;
+            await RecargarAsync();
+        }
+        finally
+        {
+            enviando = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Actual.Cambio -= AlElegirJugador;
+        Sync.PartidaActualizada -= AlAnunciarCambioAsync;
+        Sync.ConexionCambio -= RecargarAsync;
+        await Sync.DisposeAsync();
+    }
+}

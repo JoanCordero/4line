@@ -1,0 +1,186 @@
+@page "/sala/{Codigo}"
+@namespace FourLine.UI.Pages
+@using FourLine.Contracts
+@using FourLine.UI.Components
+@using FourLine.UI.Servicios
+@implements IAsyncDisposable
+@inject ApiCliente Api
+@inject JugadorActual Actual
+@inject SincronizacionCliente Sync
+@inject NavigationManager Nav
+
+<PageTitle>Sala @Codigo</PageTitle>
+
+<section class="fl-page">
+    <h1 class="fl-title">Sala de espera</h1>
+
+    @if (!Actual.Elegido)
+    {
+        <SelectorJugador />
+    }
+    else if (sesion is null)
+    {
+        <p class="fl-muted">@(error ?? "Cargando sala...")</p>
+    }
+    else
+    {
+        @* CA-05.1: codigo para compartir *@
+        <div class="fl-card fl-center">
+            <p class="fl-muted">Código de la sala</p>
+            <p class="fl-code" aria-label="Código de la sala">@sesion.Codigo</p>
+            <p class="fl-muted">@sesion.Juego · @sesion.CantidadPartidas partida · @TextoEstado</p>
+        </div>
+
+        @* CA-06.1: ambos ven participantes y parametros *@
+        <div class="fl-card">
+            <h2>Jugadores</h2>
+            <ul class="fl-list">
+                @foreach (var p in sesion.Participantes)
+                {
+                    <li>
+                        <span>@(p.Posicion == 1 ? "●" : "◆") @p.NombreUsuario</span>
+                        <span class="@(p.Confirmado ? "fl-ok" : "fl-muted")">
+                            @(p.Confirmado ? "Confirmado" : "Sin confirmar")
+                        </span>
+                    </li>
+                }
+                @for (int i = 0; i < sesion.PlazasLibres; i++)
+                {
+                    <li class="fl-muted">Plaza libre: compartí el código</li>
+                }
+            </ul>
+
+            @if (Soy is null && sesion.Estado == EstadosSesion.EnEspera)
+            {
+                <button type="button" class="fl-button" disabled="@ocupado" @onclick="UnirseAsync">Unirme</button>
+            }
+            else if (Soy is not null && !Soy.Confirmado)
+            {
+                <button type="button"
+                        class="fl-button"
+                        disabled="@(ocupado || sesion.Participantes.Count < 2)"
+                        @onclick="ConfirmarAsync">
+                    Confirmar configuración
+                </button>
+            }
+        </div>
+
+        @if (error is not null)
+        {
+            <p class="fl-error" role="alert">@error</p>
+        }
+
+        <p class="fl-muted fl-center">@(Sync.Conectado ? "Conectado" : "Sin conexión en tiempo real")</p>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public string Codigo { get; set; } = string.Empty;
+
+    private SesionDto? sesion;
+    private string? error;
+    private bool ocupado;
+
+    private ParticipanteDto? Soy =>
+        sesion?.Participantes.SingleOrDefault(p => p.IdJugador == Actual.Jugador?.IdJugador);
+
+    private string TextoEstado => sesion?.Estado switch
+    {
+        EstadosSesion.EnEspera => "Esperando jugador",
+        EstadosSesion.Lista => "Esperando confirmaciones",
+        EstadosSesion.EnCurso => "En curso",
+        EstadosSesion.Finalizada => "Finalizada",
+        _ => sesion?.Estado ?? string.Empty
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actual.Cambio += AlElegirJugador;
+        Sync.SesionActualizada += AlCambiarSesionAsync;
+        Sync.ConexionCambio += RecargarAsync;
+
+        if (Actual.Elegido)
+            await IniciarAsync();
+    }
+
+    private void AlElegirJugador() => InvokeAsync(IniciarAsync);
+
+    private async Task IniciarAsync()
+    {
+        await RecargarAsync();
+
+        try
+        {
+            await Sync.SeguirSesionAsync(Codigo);
+        }
+        catch (Exception ex)
+        {
+            error = $"Sin conexión en tiempo real: {ex.Message}";
+        }
+
+        StateHasChanged();
+    }
+
+    private Task AlCambiarSesionAsync(string codigo) => RecargarAsync();
+
+    private async Task RecargarAsync()
+    {
+        await InvokeAsync(async () =>
+        {
+            try
+            {
+                sesion = await Api.ObtenerSesionAsync(Codigo);
+                IrAPartidaSiInicio();
+            }
+            catch (Exception ex) when (ex is ApiException or HttpRequestException)
+            {
+                error = ex.Message;
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private async Task UnirseAsync() => await EjecutarAsync(() => Api.UnirseAsync(Codigo));
+
+    private async Task ConfirmarAsync() => await EjecutarAsync(() => Api.ConfirmarAsync(Codigo));
+
+    private async Task EjecutarAsync(Func<Task<SesionDto>> accion)
+    {
+        ocupado = true;
+        error = null;
+
+        try
+        {
+            sesion = await accion();
+            IrAPartidaSiInicio();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private void IrAPartidaSiInicio()
+    {
+        // CA-06.2: al confirmar ambos, se inicia la primera partida.
+        if (sesion is { Estado: EstadosSesion.EnCurso or EstadosSesion.Finalizada, IdPartidaActual: Guid id }
+            && Soy is not null)
+        {
+            Nav.NavigateTo($"partida/{id}");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Actual.Cambio -= AlElegirJugador;
+        Sync.SesionActualizada -= AlCambiarSesionAsync;
+        Sync.ConexionCambio -= RecargarAsync;
+        await Sync.DisposeAsync();
+    }
+}
