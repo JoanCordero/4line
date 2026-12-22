@@ -5,7 +5,7 @@ using FourLine.Domain.Games.Memory;
 namespace FourLine.Infrastructure.Partidas.Motores;
 
 /// <summary>
-/// HU-07 y HU-08: conecta el motor de Memoria con PartidaService. La distribucion
+/// HU-07, HU-08 y HU-09: conecta el motor de Memoria con PartidaService. La distribucion
 /// completa vive solo en estado_partida; Publicar entrega la vista publica.
 /// </summary>
 public sealed class MotorMemoria : IMotorJuego
@@ -57,8 +57,10 @@ public sealed class MotorMemoria : IMotorJuego
         return new JugadaMotor(
             null,
             Serializar(motor, ocultarEn),
-            motor.AllMatched ? null : motor.CurrentPlayer,
-            JsonSerializer.Serialize(new { carta, resultado = resultado.ToString() }));
+            motor.IsFinished ? null : motor.CurrentPlayer,
+            JsonSerializer.Serialize(new { carta, resultado = resultado.ToString() }),
+            motor.IsFinished,
+            motor.Winner);
     }
 
     public JugadaMotor? ResolverPendiente(string tablero, int posicionTurno, DateTime ahora)
@@ -87,6 +89,8 @@ public sealed class MotorMemoria : IMotorJuego
 
         return estado with
         {
+            GanadorPosicion = motor.Winner,
+            Empate = motor.IsDraw,
             Memoria = new EstadoMemoriaDto(
                 MemoryBoard.Rows,
                 MemoryBoard.Columns,

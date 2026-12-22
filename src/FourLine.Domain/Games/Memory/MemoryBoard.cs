@@ -10,6 +10,7 @@ public enum SelectionResult
 
 /// <summary>
 /// HU-07: cuadricula de Memoria. HU-08: seleccion y comparacion de cartas.
+/// HU-09: fin de la partida y ganador por cantidad de pares.
 /// Las cartas se numeran de 1 a 16, de izquierda a derecha y de arriba
 /// hacia abajo.
 /// </summary>
@@ -37,7 +38,21 @@ public class MemoryBoard
     /// </summary>
     public bool IsResolving => revealed.Count == 2;
 
-    public bool AllMatched => owners.All(o => o != 0);
+    /// <summary>La partida termina al descubrir el ultimo par.</summary>
+    public bool IsFinished => owners.All(o => o != 0);
+
+    public int? Winner
+    {
+        get
+        {
+            if (!IsFinished || PairsOf(1) == PairsOf(2))
+                return null;
+
+            return PairsOf(1) > PairsOf(2) ? 1 : 2;
+        }
+    }
+
+    public bool IsDraw => IsFinished && Winner == null;
 
     public MemoryBoard(int[] cards, int startingPlayer = 1)
         : this(cards, new int[Cards], [], startingPlayer)
@@ -79,7 +94,7 @@ public class MemoryBoard
         this.owners = (int[])owners.Clone();
         this.revealed = [.. revealed];
 
-        if (!AllMatched && currentPlayer == null)
+        if (!IsFinished && currentPlayer == null)
             throw new ArgumentException("La partida requiere un turno");
 
         CurrentPlayer = currentPlayer ?? 1;
@@ -87,7 +102,7 @@ public class MemoryBoard
 
     public SelectionResult TrySelect(int player, int card)
     {
-        if (player != CurrentPlayer || IsResolving || AllMatched)
+        if (player != CurrentPlayer || IsResolving || IsFinished)
             return SelectionResult.Rejected;
 
         if (card < 1 || card > Cards)

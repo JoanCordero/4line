@@ -128,6 +128,52 @@ public class MemoryBoardTests
         Assert.Throws<ArgumentException>(() => new MemoryBoard(Fija, new int[16], [], null));
     }
 
+    // ---------- HU-09: resultado ----------
+
+    private static void DescubrirPares(MemoryBoard tablero, int jugador, int desde, int cantidad)
+    {
+        for (int par = desde; par < desde + cantidad; par++)
+        {
+            tablero.TrySelect(jugador, par * 2 - 1);
+            tablero.TrySelect(jugador, par * 2);
+        }
+    }
+
+    [Theory]
+    [InlineData(5, 1)]
+    [InlineData(3, 2)]
+    [InlineData(4, null)]
+    public void UltimoPar_GanaQuienTieneMasOEsEmpate(int paresJugador1, int? ganador)
+    {
+        var tablero = new MemoryBoard(Fija);
+        DescubrirPares(tablero, 1, 1, paresJugador1);
+
+        Assert.False(tablero.IsFinished);
+        Assert.Null(tablero.Winner);
+        Assert.False(tablero.IsDraw);
+
+        // El jugador 1 falla y cede el turno.
+        tablero.TrySelect(1, 13);
+        tablero.TrySelect(1, 15);
+        tablero.HideRevealed();
+        DescubrirPares(tablero, 2, paresJugador1 + 1, 8 - paresJugador1);
+
+        Assert.True(tablero.IsFinished);
+        Assert.Equal(ganador, tablero.Winner);
+        Assert.Equal(ganador is null, tablero.IsDraw);
+    }
+
+    [Fact]
+    public void PartidaTerminada_NoAdmiteMasSelecciones()
+    {
+        var tablero = new MemoryBoard(Fija);
+        DescubrirPares(tablero, 1, 1, 8);
+
+        Assert.Equal(1, tablero.Winner);
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(1, 1));
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(2, 3));
+    }
+
     [Fact]
     public void Baraja_TieneOchoParesEnOrdenDistintoCadaVez()
     {
