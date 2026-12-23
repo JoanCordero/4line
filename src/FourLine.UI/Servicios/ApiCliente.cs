@@ -65,10 +65,25 @@ public sealed class ApiCliente
     /// Envia una jugada. Si la red falla, reintenta con el MISMO IdAccion:
     /// el servidor reconoce el reintento y no duplica el movimiento.
     /// </summary>
-    public async Task<JugadaResponse> JugarAsync(Guid idPartida, int columna, int version, CancellationToken ct = default)
+    public Task<JugadaResponse> JugarAsync(Guid idPartida, int columna, int version, CancellationToken ct = default)
     {
-        var solicitud = new JugadaRequest(Guid.NewGuid(), columna, version);
+        return EnviarJugadaAsync(idPartida, new JugadaRequest(Guid.NewGuid(), columna, version), ct);
+    }
 
+    /// <summary>HU-08: selecciona una carta de Memoria (1 a 16).</summary>
+    public Task<JugadaResponse> SeleccionarCartaAsync(Guid idPartida, int carta, int version, CancellationToken ct = default)
+    {
+        return EnviarJugadaAsync(idPartida, new JugadaRequest(Guid.NewGuid(), 0, version, carta), ct);
+    }
+
+    /// <summary>HU-08: pide ocultar las dos cartas diferentes ya mostradas.</summary>
+    public Task<EstadoPartidaDto> ResolverAsync(Guid idPartida, CancellationToken ct = default)
+    {
+        return EnviarAsync<EstadoPartidaDto>(HttpMethod.Post, $"api/partidas/{idPartida}/resolver", null, ct);
+    }
+
+    private async Task<JugadaResponse> EnviarJugadaAsync(Guid idPartida, JugadaRequest solicitud, CancellationToken ct)
+    {
         for (int intento = 1; ; intento++)
         {
             try

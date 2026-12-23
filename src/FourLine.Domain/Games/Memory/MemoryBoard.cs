@@ -1,7 +1,15 @@
 namespace FourLine.Domain.Games.Memory;
 
+public enum SelectionResult
+{
+    Rejected,
+    FirstCard,
+    Match,
+    Mismatch
+}
+
 /// <summary>
-/// HU-07: cuadricula de Memoria. La seleccion de cartas se agrega con HU-08.
+/// HU-07: cuadricula de Memoria. HU-08: seleccion y comparacion de cartas.
 /// Las cartas se numeran de 1 a 16, de izquierda a derecha y de arriba
 /// hacia abajo.
 /// </summary>
@@ -22,6 +30,12 @@ public class MemoryBoard
     private readonly List<int> revealed;
 
     public int CurrentPlayer { get; private set; }
+
+    /// <summary>
+    /// Hay dos cartas diferentes a la vista: nadie puede seleccionar
+    /// hasta que se oculten con HideRevealed.
+    /// </summary>
+    public bool IsResolving => revealed.Count == 2;
 
     public bool AllMatched => owners.All(o => o != 0);
 
@@ -69,6 +83,49 @@ public class MemoryBoard
             throw new ArgumentException("La partida requiere un turno");
 
         CurrentPlayer = currentPlayer ?? 1;
+    }
+
+    public SelectionResult TrySelect(int player, int card)
+    {
+        if (player != CurrentPlayer || IsResolving || AllMatched)
+            return SelectionResult.Rejected;
+
+        if (card < 1 || card > Cards)
+            return SelectionResult.Rejected;
+
+        if (owners[card - 1] != 0 || revealed.Contains(card))
+            return SelectionResult.Rejected;
+
+        revealed.Add(card);
+
+        if (revealed.Count == 1)
+            return SelectionResult.FirstCard;
+
+        int first = revealed[0];
+
+        if (values[first - 1] != values[card - 1])
+            return SelectionResult.Mismatch;
+
+        // Coincidencia: el par es del jugador y conserva el turno.
+        owners[first - 1] = player;
+        owners[card - 1] = player;
+        revealed.Clear();
+
+        return SelectionResult.Match;
+    }
+
+    /// <summary>
+    /// Oculta las dos cartas diferentes y cede el turno.
+    /// </summary>
+    public bool HideRevealed()
+    {
+        if (!IsResolving)
+            return false;
+
+        revealed.Clear();
+        CurrentPlayer = CurrentPlayer == 1 ? 2 : 1;
+
+        return true;
     }
 
     public int PairsOf(int player) => owners.Count(o => o == player) / 2;

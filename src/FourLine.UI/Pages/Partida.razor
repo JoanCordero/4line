@@ -26,11 +26,12 @@ else
             Memoria="estado.Memoria"
             PlayerOne="@Nombre(1)"
             PlayerTwo="@Nombre(2)"
-            CurrentPlayer="estado.TurnoPosicion"
+            CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
             LocalPlayer="MiPosicion"
             Connected="Sync.Conectado"
             GameNumber="estado.NumeroPartida"
-            TotalGames="1" />
+            TotalGames="1"
+            CardSelected="SeleccionarCartaAsync" />
     }
     else
     {
@@ -61,6 +62,8 @@ else
     private EstadoPartidaDto? estado;
     private string? aviso;
     private bool enviando;
+    private bool cerrada;
+    private int? versionPorOcultar;
 
     private int MiPosicion =>
         estado?.Participantes.SingleOrDefault(p => p.IdJugador == Actual.Jugador?.IdJugador)?.Posicion ?? 0;
@@ -111,8 +114,7 @@ else
             {
                 var nuevo = await Api.ObtenerPartidaAsync(IdPartida);
 
-                if (estado is null || nuevo.Version >= estado.Version)
-                    estado = nuevo;
+                Adoptar(nuevo);
             }
             catch (Exception ex) when (ex is ApiException or HttpRequestException)
             {
@@ -123,7 +125,53 @@ else
         });
     }
 
-    private async Task JugarAsync(int columna)
+    private void Adoptar(EstadoPartidaDto? nuevo)
+    {
+        if (nuevo is null || (estado is not null && nuevo.Version < estado.Version))
+            return;
+
+        estado = nuevo;
+
+        if (nuevo.Memoria?.MsParaOcultar is int ms && versionPorOcultar != nuevo.Version)
+        {
+            versionPorOcultar = nuevo.Version;
+            _ = OcultarCartasAsync(nuevo.Version, ms);
+        }
+    }
+
+    // CA-08.2: al cumplirse el tiempo se le pide al servidor ocultar las
+    // cartas. Los dos clientes lo piden; el servidor lo aplica una sola vez.
+    private async Task OcultarCartasAsync(int version, int espera)
+    {
+        while (true)
+        {
+            await Task.Delay(espera + 100);
+
+            if (cerrada || estado?.Version != version)
+                return;
+
+            try
+            {
+                var nuevo = await Api.ResolverAsync(IdPartida);
+                Adoptar(nuevo);
+                espera = Math.Max(nuevo.Memoria?.MsParaOcultar ?? 0, 1000);
+            }
+            catch (Exception ex) when (ex is ApiException or HttpRequestException)
+            {
+                espera = 2000;
+            }
+
+            StateHasChanged();
+        }
+    }
+
+    private Task JugarAsync(int columna) =>
+        EnviarAsync(version => Api.JugarAsync(IdPartida, columna, version));
+
+    private Task SeleccionarCartaAsync(int carta) =>
+        EnviarAsync(version => Api.SeleccionarCartaAsync(IdPartida, carta, version));
+
+    private async Task EnviarAsync(Func<int, Task<JugadaResponse>> enviar)
     {
         if (estado is null || enviando)
             return;
@@ -133,12 +181,11 @@ else
 
         try
         {
-            var respuesta = await Api.JugarAsync(IdPartida, columna, estado.Version);
+            var respuesta = await enviar(estado.Version);
 
             // El cliente no impone el resultado: siempre adopta el estado
             // confirmado que devuelve el servidor (CA-04.2 y CA-04.3).
-            if (respuesta.Estado is not null && respuesta.Estado.Version >= estado.Version)
-                estado = respuesta.Estado;
+            Adoptar(respuesta.Estado);
 
             if (respuesta.Resultado != ResultadoJugada.Aplicada)
                 aviso = respuesta.Mensaje;
@@ -156,6 +203,7 @@ else
 
     public async ValueTask DisposeAsync()
     {
+        cerrada = true;
         Actual.Cambio -= AlElegirJugador;
         Sync.PartidaActualizada -= AlAnunciarCambioAsync;
         Sync.ConexionCambio -= RecargarAsync;

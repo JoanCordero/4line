@@ -14,11 +14,13 @@ public static class EstadosCarta
 public sealed record CartaDto(int Numero, string Estado, int? Valor, int? Jugador);
 
 /// <summary>
-/// Vista publica de Memoria (HU-07).
+/// Vista publica de Memoria (HU-08). MsParaOcultar viene solo mientras hay dos
+/// cartas diferentes a la vista: es el tiempo que falta para poder ocultarlas.
 /// </summary>
 public sealed record EstadoMemoriaDto(
     int Filas,
     int Columnas,
     IReadOnlyList<CartaDto> Cartas,
     int ParesJugador1,
-    int ParesJugador2);
+    int ParesJugador2,
+    int? MsParaOcultar);

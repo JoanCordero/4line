@@ -17,6 +17,7 @@ builder.Services.AddDbContext<FourLineDbContext>(options =>
     )
 );
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(RegistroMotores.PorDefecto);
 builder.Services.AddScoped<SesionService>();
 builder.Services.AddScoped<PartidaService>();
@@ -64,7 +65,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-// HU-04 a HU-07
+// HU-04 a HU-08
 app.MapJuegoEndpoints();
 app.MapHub<JuegoHub>(SincronizacionHub.Ruta);
 

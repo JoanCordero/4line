@@ -2,7 +2,7 @@
 @using FourLine.Contracts
 @using Microsoft.AspNetCore.Components
 
-@* HU-07: representa la vista publica de Memoria. Las reglas estan en el servidor. *@
+@* HU-08: representa la vista publica de Memoria. Las reglas estan en el servidor. *@
 <section class="game-container">
 
     <header class="game-header">
@@ -35,7 +35,8 @@
                     @key="carta.Numero"
                     class="card @GetCardClass(carta)"
                     aria-label="@GetLabel(carta)"
-                    disabled>
+                    disabled="@(!CanPlay || carta.Estado != EstadosCarta.Oculta)"
+                    @onclick="() => CardSelected.InvokeAsync(carta.Numero)">
                 <span class="face">@GetSymbol(carta)</span>
                 @if (carta.Jugador is int jugador)
                 {
@@ -79,6 +80,16 @@
     [Parameter]
     public int TotalGames { get; set; } = 1;
 
+    [Parameter]
+    public EventCallback<int> CardSelected { get; set; }
+
+    private bool Resolving => Memoria.MsParaOcultar is not null;
+
+    private bool CanPlay =>
+        Connected &&
+        !Resolving &&
+        CurrentPlayer == LocalPlayer;
+
     private string StatusText
     {
         get
@@ -86,9 +97,17 @@
             if (!Connected)
                 return "Esperando conexión...";
 
-            return CurrentPlayer == LocalPlayer
-                ? "Las cartas están listas. Empezás vos."
-                : "Las cartas están listas. Empieza tu contrincante.";
+            if (Resolving)
+                return "No son pareja. Se ocultan y cambia el turno.";
+
+            if (CurrentPlayer == LocalPlayer)
+            {
+                return Memoria.Cartas.Any(c => c.Estado == EstadosCarta.Visible)
+                    ? "Tu turno. Buscá la pareja."
+                    : "Tu turno. Seleccioná una carta.";
+            }
+
+            return "Esperando al contrincante...";
         }
     }
 
