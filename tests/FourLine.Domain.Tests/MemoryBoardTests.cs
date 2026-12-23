@@ -3,21 +3,116 @@ using FourLine.Domain.Games.Memory;
 namespace FourLine.Domain.Tests;
 
 /// <summary>
-/// HU-07. Baraja fija: las cartas 1-2, 3-4, 5-6... son pareja.
+/// HU-08. Baraja fija: las cartas 1-2, 3-4, 5-6... son pareja.
 /// </summary>
 public class MemoryBoardTests
 {
     private static readonly int[] Fija = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8];
 
     [Fact]
-    public void TableroNuevo_TieneTodasLasCartasOcultas()
+    public void Coincidencia_QuedaVisibleSumaParYConservaTurno()
     {
         var tablero = new MemoryBoard(Fija);
 
-        Assert.All(Enumerable.Range(1, 16), carta => Assert.Null(tablero.VisibleValue(carta)));
-        Assert.Equal(1, tablero.CurrentPlayer);
-        Assert.Equal(0, tablero.PairsOf(1));
+        Assert.Equal(SelectionResult.FirstCard, tablero.TrySelect(1, 1));
+        Assert.Equal(SelectionResult.Match, tablero.TrySelect(1, 2));
+
+        Assert.Equal(1, tablero.PairsOf(1));
         Assert.Equal(0, tablero.PairsOf(2));
+        Assert.Equal(1, tablero.CurrentPlayer);
+        Assert.Equal(1, tablero.VisibleValue(1));
+        Assert.Equal(1, tablero.VisibleValue(2));
+        Assert.False(tablero.IsResolving);
+    }
+
+    [Fact]
+    public void Diferentes_SeMuestranYLuegoSeOcultanYCambiaElTurno()
+    {
+        var tablero = new MemoryBoard(Fija);
+
+        tablero.TrySelect(1, 1);
+        Assert.Equal(SelectionResult.Mismatch, tablero.TrySelect(1, 3));
+
+        Assert.True(tablero.IsResolving);
+        Assert.Equal(1, tablero.VisibleValue(1));
+        Assert.Equal(2, tablero.VisibleValue(3));
+
+        Assert.True(tablero.HideRevealed());
+
+        Assert.Null(tablero.VisibleValue(1));
+        Assert.Null(tablero.VisibleValue(3));
+        Assert.Equal(2, tablero.CurrentPlayer);
+        Assert.Equal(0, tablero.PairsOf(1));
+    }
+
+    [Fact]
+    public void DuranteLaResolucion_NadiePuedeSeleccionar()
+    {
+        var tablero = new MemoryBoard(Fija);
+        tablero.TrySelect(1, 1);
+        tablero.TrySelect(1, 3);
+
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(1, 5));
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(2, 5));
+    }
+
+    [Fact]
+    public void LaMismaCartaDosVeces_SeRechaza()
+    {
+        var tablero = new MemoryBoard(Fija);
+        tablero.TrySelect(1, 1);
+
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(1, 1));
+        Assert.Equal([1], tablero.GetRevealed());
+    }
+
+    [Fact]
+    public void CartaEmparejada_SeRechaza()
+    {
+        var tablero = new MemoryBoard(Fija);
+        tablero.TrySelect(1, 1);
+        tablero.TrySelect(1, 2);
+
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(1, 1));
+    }
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(1, 0)]
+    [InlineData(1, 17)]
+    public void FueraDeTurnoOCartaInexistente_SeRechaza(int jugador, int carta)
+    {
+        var tablero = new MemoryBoard(Fija);
+
+        Assert.Equal(SelectionResult.Rejected, tablero.TrySelect(jugador, carta));
+        Assert.Empty(tablero.GetRevealed());
+        Assert.Equal(1, tablero.CurrentPlayer);
+    }
+
+    [Fact]
+    public void HideRevealed_SinDosCartasNoCambiaNada()
+    {
+        var tablero = new MemoryBoard(Fija);
+        tablero.TrySelect(1, 1);
+
+        Assert.False(tablero.HideRevealed());
+        Assert.Equal(1, tablero.CurrentPlayer);
+        Assert.Equal([1], tablero.GetRevealed());
+    }
+
+    [Fact]
+    public void Restaurar_ConservaParesCartaVisibleYTurno()
+    {
+        var original = new MemoryBoard(Fija);
+        original.TrySelect(1, 1);
+        original.TrySelect(1, 2);
+        original.TrySelect(1, 3);
+
+        var copia = new MemoryBoard(
+            original.GetCards(), original.GetOwners(), original.GetRevealed(), original.CurrentPlayer);
+
+        Assert.Equal(1, copia.PairsOf(1));
+        Assert.Equal(SelectionResult.Match, copia.TrySelect(1, 4));
     }
 
     [Fact]

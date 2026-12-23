@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace FourLine.Api.Endpoints;
 
 /// <summary>
-/// HU-04 a HU-07: API HTTP de sesiones y jugadas.
+/// HU-04 a HU-08: API HTTP de sesiones y jugadas.
 /// </summary>
 public static class JuegoEndpoints
 {
@@ -119,6 +119,25 @@ public static class JuegoEndpoints
                 ResultadoJugada.Invalida => Results.UnprocessableEntity(respuesta),
                 _ => Results.Conflict(respuesta)
             };
+        });
+
+        // HU-08 (CA-08.2): ocultar dos cartas diferentes y ceder el turno.
+        api.MapPost("/partidas/{idPartida:guid}/resolver", async (
+            Guid idPartida,
+            HttpContext http,
+            PartidaService partidas,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var (estado, cambio) = await partidas.ResolverAsync(idPartida, idJugador, ct);
+
+            if (cambio)
+                await AnunciarPartidaAsync(hub, estado);
+
+            return Results.Ok(estado);
         });
 
         return app;

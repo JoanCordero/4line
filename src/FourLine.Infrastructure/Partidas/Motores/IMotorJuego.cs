@@ -21,6 +21,12 @@ public interface IMotorJuego
 
     JugadaMotor Jugar(string tablero, int posicion, JugadaRequest solicitud, DateTime ahora);
 
+    /// <summary>
+    /// Cambio pendiente que no depende de una jugada (por ejemplo, ocultar dos
+    /// cartas diferentes). Null si no hay nada que resolver todavia.
+    /// </summary>
+    JugadaMotor? ResolverPendiente(string tablero, int posicionTurno, DateTime ahora) => null;
+
     /// <summary>Completa el estado publico, sin revelar informacion privada.</summary>
     EstadoPartidaDto Publicar(EstadoPartidaDto estado, string tablero, DateTime ahora);
 }

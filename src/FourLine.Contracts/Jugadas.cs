@@ -5,7 +5,7 @@ namespace FourLine.Contracts;
 /// <summary>
 /// Estado confirmado por el servidor. El cliente solo lo representa.
 /// Juego indica cual vista usar: Tablero (Cuatro en Linea: filas de arriba hacia
-/// abajo, 0 = vacia, 1 y 2 = posicion del jugador) o Memoria (HU-07).
+/// abajo, 0 = vacia, 1 y 2 = posicion del jugador) o Memoria (HU-08).
 /// </summary>
 public sealed record EstadoPartidaDto(
     Guid IdPartida,
@@ -25,12 +25,13 @@ public sealed record EstadoPartidaDto(
 public sealed record UltimaJugadaDto(int NumeroJugada, int Posicion, int Columna, int Fila);
 
 /// <summary>
-/// Accion de Cuatro en Linea enviada por el cliente.
+/// Accion enviada por el cliente: Columna en Cuatro en Linea, Carta (1 a 16)
+/// en Memoria.
 /// IdAccion lo genera el cliente una sola vez por intento de jugada y se
 /// reutiliza en los reintentos, para que el servidor no duplique la jugada.
 /// Version es la version del estado que el cliente estaba viendo.
 /// </summary>
-public sealed record JugadaRequest(Guid IdAccion, int Columna, int Version);
+public sealed record JugadaRequest(Guid IdAccion, int Columna, int Version, int? Carta = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<ResultadoJugada>))]
 public enum ResultadoJugada

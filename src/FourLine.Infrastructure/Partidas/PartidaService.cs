@@ -10,7 +10,7 @@ namespace FourLine.Infrastructure.Partidas;
 
 /// <summary>
 /// HU-04: validacion de jugadas en el servidor y estado confirmado.
-/// El cliente envia la columna; el servidor decide si la jugada es
+/// El cliente envia la columna o la carta; el servidor decide si la jugada es
 /// valida, la guarda una sola vez y devuelve el estado vigente. Las reglas de
 /// cada juego estan en su motor (IMotorJuego).
 /// </summary>
@@ -18,17 +18,21 @@ public sealed class PartidaService
 {
     private readonly FourLineDbContext db;
     private readonly RegistroMotores motores;
+    private readonly TimeProvider reloj;
 
     public PartidaService(FourLineDbContext db)
-        : this(db, RegistroMotores.PorDefecto)
+        : this(db, RegistroMotores.PorDefecto, TimeProvider.System)
     {
     }
 
-    public PartidaService(FourLineDbContext db, RegistroMotores motores)
+    public PartidaService(FourLineDbContext db, RegistroMotores motores, TimeProvider reloj)
     {
         this.db = db;
         this.motores = motores;
+        this.reloj = reloj;
     }
+
+    private DateTime Ahora => reloj.GetUtcNow().UtcDateTime;
 
     /// <summary>
     /// Estado vigente de la partida. Solo lo pueden consultar sus participantes.
@@ -155,7 +159,7 @@ public sealed class PartidaService
         }
 
         // 5. Reglas del motor del juego.
-        var ahora = DateTime.UtcNow;
+        var ahora = Ahora;
         var jugada = motores.Obtener(partida.IdJuegoNavigation.Tipo)
             .Jugar(estado.Tablero, participante.Posicion, solicitud, ahora);
 
@@ -196,6 +200,53 @@ public sealed class PartidaService
             ResultadoJugada.Aplicada,
             "Jugada aplicada.",
             await ADtoAsync(partida, estado, ct));
+    }
+
+    /// <summary>
+    /// CA-08.2: pasado el tiempo de muestra, oculta las dos cartas diferentes y
+    /// cede el turno. Cualquiera de los dos clientes lo solicita; el servidor
+    /// decide si ya corresponde, y repetirlo no provoca otro cambio.
+    /// </summary>
+    public async Task<(EstadoPartidaDto Estado, bool Cambio)> ResolverAsync(
+        Guid idPartida,
+        Guid idJugador,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+            await db.BloquearEstadoPartidaAsync(idPartida, ct);
+
+            var (partida, estado) = await CargarAsync(idPartida, seguimiento: true, ct);
+            ValidarParticipante(partida, idJugador);
+
+            var turno = partida.IdSesionNavigation.Participantes
+                .SingleOrDefault(p => p.IdParticipante == estado.IdParticipanteTurno);
+
+            if (partida.Estado != EstadosPartida.EnCurso || turno is null)
+                return (await ADtoAsync(partida, estado, ct), false);
+
+            var ahora = Ahora;
+            var cambio = motores.Obtener(partida.IdJuegoNavigation.Tipo)
+                .ResolverPendiente(estado.Tablero, turno.Posicion, ahora);
+
+            if (cambio is null)
+                return (await ADtoAsync(partida, estado, ct), false);
+
+            Aplicar(partida, estado, cambio, ahora);
+
+            await db.SaveChangesAsync(ct);
+            await transaccion.CommitAsync(ct);
+
+            return (await ADtoAsync(partida, estado, ct), true);
+        }
+        catch (DbUpdateException)
+        {
+            // El otro cliente lo resolvio primero.
+            db.ChangeTracker.Clear();
+            return (await ObtenerEstadoAsync(idPartida, idJugador, ct), false);
+        }
     }
 
     private static void Aplicar(Partidum partida, EstadoPartidum estado, JugadaMotor jugada, DateTime ahora)
@@ -347,6 +398,6 @@ public sealed class PartidaService
             ultima,
             juego);
 
-        return motores.Obtener(juego).Publicar(publico, estado.Tablero, DateTime.UtcNow);
+        return motores.Obtener(juego).Publicar(publico, estado.Tablero, Ahora);
     }
 }
