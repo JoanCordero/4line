@@ -129,6 +129,14 @@
     font-size: 14px;
 }
 
+.final-score {
+    margin: 20px 0 0;
+    text-align: center;
+    font-size: 32px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
 .game-status {
     margin: 22px 0 4px;
     text-align: center;

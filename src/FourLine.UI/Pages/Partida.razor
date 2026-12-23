@@ -28,6 +28,8 @@ else
             PlayerTwo="@Nombre(2)"
             CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
             LocalPlayer="MiPosicion"
+            Winner="estado.GanadorPosicion"
+            IsDraw="estado.Empate"
             Connected="Sync.Conectado"
             GameNumber="estado.NumeroPartida"
             TotalGames="1"

@@ -10,7 +10,7 @@ using static FourLine.Infrastructure.Tests.BaseDatosPrueba;
 namespace FourLine.Infrastructure.Tests;
 
 /// <summary>
-/// HU-08 en el servidor. Baraja fija: 1-2, 3-4, 5-6... son pareja.
+/// HU-08 y HU-09 en el servidor. Baraja fija: 1-2, 3-4, 5-6... son pareja.
 /// Joan es la posicion 1 y empieza.
 /// </summary>
 public class MemoriaServiceTests
@@ -156,6 +156,79 @@ public class MemoriaServiceTests
 
         Assert.Equal(ResultadoJugada.Repetida, r.Resultado);
         Assert.Equal(1, r.Estado!.Version);
+    }
+
+    // ---------- HU-09: resultado ----------
+
+    private async Task<JugadaResponse> TerminarAsync(Guid partida, int paresJoan)
+    {
+        JugadaResponse r = null!;
+
+        for (int par = 1; par <= paresJoan; par++)
+        {
+            await Elegir(partida, Joan, par * 2 - 1);
+            r = await Elegir(partida, Joan, par * 2);
+        }
+
+        if (paresJoan == 8)
+            return r;
+
+        await Elegir(partida, Joan, 13);
+        await Elegir(partida, Joan, 15);
+        reloj.Avanzar(MotorMemoria.TiempoVisible);
+        await Servicio().ResolverAsync(partida, Joan);
+
+        for (int par = paresJoan + 1; par <= 8; par++)
+        {
+            await Elegir(partida, Jimena, par * 2 - 1);
+            r = await Elegir(partida, Jimena, par * 2);
+        }
+
+        return r;
+    }
+
+    [Theory]
+    [InlineData(5, 1, "VICTORIA", "DERROTA")]
+    [InlineData(3, 2, "DERROTA", "VICTORIA")]
+    [InlineData(4, null, "EMPATE", "EMPATE")]
+    public async Task UltimoPar_RegistraUnSoloResultadoPorJugador(
+        int paresJoan, int? ganador, string resultadoJoan, string resultadoJimena)
+    {
+        var partida = await IniciarMemoriaAsync();
+
+        var final = (await TerminarAsync(partida, paresJoan)).Estado!;
+
+        Assert.Equal(EstadosPartida.Finalizada, final.Estado);
+        Assert.Equal(ganador, final.GanadorPosicion);
+        Assert.Equal(ganador is null, final.Empate);
+        Assert.Null(final.TurnoPosicion);
+        Assert.Equal(paresJoan, final.Memoria!.ParesJugador1);
+        Assert.Equal(8 - paresJoan, final.Memoria.ParesJugador2);
+
+        // El rival ve el mismo resultado.
+        var rival = await Servicio().ObtenerEstadoAsync(partida, Joan);
+        Assert.Equal(final.GanadorPosicion, rival.GanadorPosicion);
+        Assert.Equal(final.Empate, rival.Empate);
+
+        using var db = new FourLineDbContext(opciones);
+        var resultados = await db.Resultados
+            .Where(r => r.IdPartida == partida)
+            .ToDictionaryAsync(r => r.IdParticipante, r => r.Resultado1);
+        Assert.Equal(2, resultados.Count);
+        Assert.Equal(resultadoJoan, resultados[final.Participantes[0].IdParticipante]);
+        Assert.Equal(resultadoJimena, resultados[final.Participantes[1].IdParticipante]);
+    }
+
+    [Fact]
+    public async Task DespuesDelResultado_NoSeAceptanSelecciones()
+    {
+        var partida = await IniciarMemoriaAsync();
+        var final = (await TerminarAsync(partida, 8)).Estado!;
+
+        var r = await Elegir(partida, Jimena, 1);
+
+        Assert.Equal(ResultadoJugada.PartidaFinalizada, r.Resultado);
+        Assert.Equal(final.Version, r.Estado!.Version);
     }
 
     [Fact]
