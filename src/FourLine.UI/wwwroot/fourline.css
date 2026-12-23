@@ -112,3 +112,39 @@
 }
 
 .fl-button.fl-choice[aria-pressed="true"]::before { content: "✓ "; }
+
+/* HU-10: plan de partidas */
+.fl-plan { margin: 0; padding-left: 24px; }
+
+.fl-plan li { padding: 4px 0; }
+
+.fl-plan-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 72px auto auto auto;
+    gap: 6px;
+}
+
+.fl-plan-row select,
+.fl-plan-row input {
+    min-width: 0;
+    min-height: 44px;
+    background: #10141f;
+    color: #ffffff;
+    border: 1px solid #b8c6d9;
+    border-radius: 8px;
+    padding: 0 8px;
+    font-size: 16px;
+}
+
+.fl-icon {
+    width: 40px;
+    min-height: 44px;
+    background: #243145;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.fl-icon:disabled { opacity: 0.4; cursor: default; }

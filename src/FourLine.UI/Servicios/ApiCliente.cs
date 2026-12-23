@@ -51,9 +51,20 @@ public sealed class ApiCliente
         return EnviarAsync<SesionDto>(HttpMethod.Post, $"api/sesiones/{Uri.EscapeDataString(codigo)}/unirse", null, ct);
     }
 
-    public Task<SesionDto> ConfirmarAsync(string codigo, CancellationToken ct = default)
+    /// <summary>Confirma el plan que el jugador esta viendo (idPlan).</summary>
+    public Task<SesionDto> ConfirmarAsync(string codigo, Guid? idPlan, CancellationToken ct = default)
     {
-        return EnviarAsync<SesionDto>(HttpMethod.Post, $"api/sesiones/{Uri.EscapeDataString(codigo)}/confirmar", null, ct);
+        return EnviarAsync<SesionDto>(
+            HttpMethod.Post,
+            $"api/sesiones/{Uri.EscapeDataString(codigo)}/confirmar?plan={idPlan}",
+            null,
+            ct);
+    }
+
+    /// <summary>HU-10: reemplaza el plan de la sala (solo el creador).</summary>
+    public Task<SesionDto> CambiarPlanAsync(string codigo, PlanRequest plan, CancellationToken ct = default)
+    {
+        return EnviarAsync<SesionDto>(HttpMethod.Put, $"api/sesiones/{Uri.EscapeDataString(codigo)}/plan", plan, ct);
     }
 
     public Task<EstadoPartidaDto> ObtenerPartidaAsync(Guid idPartida, CancellationToken ct = default)

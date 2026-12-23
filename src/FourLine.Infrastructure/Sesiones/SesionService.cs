@@ -9,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace FourLine.Infrastructure.Sesiones;
 
 /// <summary>
-/// HU-05 (creacion de sesion basica), HU-06 (ingreso por codigo y confirmacion)
-/// y HU-07 (inicio de la partida con el juego elegido). La partida se guarda
-/// PENDIENTE al crear la sala y se inicia cuando ambos confirman.
+/// HU-05 (creacion de sesion basica), HU-06 (ingreso por codigo y confirmacion),
+/// HU-07 (inicio con el juego elegido) y HU-10 (plan de partidas). El plan son
+/// las partidas PENDIENTE de la sesion, en el orden de numero_partida.
 /// </summary>
 public sealed class SesionService
 {
@@ -22,6 +22,9 @@ public sealed class SesionService
     private const string AlfabetoCodigo = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private const int LongitudCodigo = 6;
     private const int IntentosCodigo = 10;
+
+    /// <summary>Limite propuesto para que una sesion no crezca sin control.</summary>
+    public const int MaximoPartidas = 20;
 
     private readonly FourLineDbContext db;
     private readonly Func<string> generarCodigo;
@@ -108,7 +111,7 @@ public sealed class SesionService
             });
 
             db.Sesions.Add(sesion);
-            await AgregarPartidaAsync(sesion.IdSesion, juego, ct);
+            await AgregarPlanAsync(sesion.IdSesion, PlanDe(juego), ct);
 
             try
             {
@@ -208,9 +211,15 @@ public sealed class SesionService
     /// <summary>
     /// CA-05.2 y CA-06.2: la sesion solo inicia cuando hay dos jugadores
     /// distintos y ambos confirman. Al confirmar el segundo, se crea la
-    /// partida del juego elegido con un estado inicial valido (CA-07.1).
+    /// primera partida del plan con un estado inicial valido (CA-07.1).
+    /// idPlan es el plan que el jugador estaba viendo: si el creador lo cambio
+    /// mientras tanto, la confirmacion no vale para el plan nuevo (CA-10.1).
     /// </summary>
-    public async Task<SesionDto> ConfirmarAsync(string codigo, Guid idJugador, CancellationToken ct = default)
+    public async Task<SesionDto> ConfirmarAsync(
+        string codigo,
+        Guid idJugador,
+        Guid? idPlan = null,
+        CancellationToken ct = default)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -241,6 +250,14 @@ public sealed class SesionService
                 "La sesion no esta esperando confirmaciones.");
         }
 
+        if (idPlan is not null && idPlan != ADto(sesion).IdPlan)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "plan_cambiado",
+                "El plan cambió. Revisalo y confirmá de nuevo.");
+        }
+
         participante.Confirmado = true;
 
         if (sesion.Participantes.All(p => p.Confirmado))
@@ -252,27 +269,126 @@ public sealed class SesionService
         return await ObtenerAsync(sesion.CodSesion, ct);
     }
 
-    private async Task AgregarPartidaAsync(Guid idSesion, string tipo, CancellationToken ct)
+    /// <summary>
+    /// CA-10.1: el creador reemplaza el plan antes de iniciar; las
+    /// confirmaciones previas dejan de valer. CA-10.2: un plan invalido se
+    /// rechaza completo y el ultimo plan valido queda igual.
+    /// </summary>
+    public async Task<SesionDto> CambiarPlanAsync(
+        string codigo,
+        Guid idJugador,
+        PlanRequest plan,
+        CancellationToken ct = default)
     {
-        var juego = await db.Juegos.SingleOrDefaultAsync(j => j.Tipo == tipo, ct)
-            ?? throw new InvalidOperationException($"Falta el juego {tipo} en la tabla juego");
+        await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
-        db.Partida.Add(new Partidum
+        var sesion = await CargarParaActualizarAsync(codigo, ct);
+
+        if (!sesion.Participantes.Any(p => p.IdJugador == idJugador && p.Posicion == 1))
         {
-            IdPartida = Guid.NewGuid(),
-            IdJuego = juego.IdJuego,
-            IdSesion = idSesion,
-            NumeroPartida = 1,
-            Estado = EstadosPartida.Pendiente,
-            Configuracion = JsonSerializer.Serialize(motores.Obtener(tipo).Parametros)
-        });
+            throw new ReglaNegocioException(
+                TipoError.Prohibido,
+                "solo_creador",
+                "Solo quien creó la sala puede cambiar el plan.");
+        }
+
+        if (sesion.Estado != EstadosSesion.EnEspera && sesion.Estado != EstadosSesion.Lista)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "sesion_iniciada",
+                "El plan solo se puede cambiar antes de iniciar.");
+        }
+
+        ValidarPlan(plan);
+
+        db.Partida.RemoveRange(sesion.Partida);
+        await AgregarPlanAsync(sesion.IdSesion, plan, ct);
+
+        foreach (var participante in sesion.Participantes)
+            participante.Confirmado = false;
+
+        await db.SaveChangesAsync(ct);
+        await transaccion.CommitAsync(ct);
+
+        return await ObtenerAsync(sesion.CodSesion, ct);
+    }
+
+    private void ValidarPlan(PlanRequest plan)
+    {
+        if (plan.Bloques is not { Count: > 0 })
+            throw PlanInvalido("El plan necesita al menos una partida.");
+
+        foreach (var bloque in plan.Bloques)
+        {
+            if (bloque?.Juego is null || !motores.Contiene(bloque.Juego))
+                throw PlanInvalido("El plan incluye un juego que no está disponible.");
+
+            if (bloque.Cantidad < 1 || bloque.Cantidad != decimal.Truncate(bloque.Cantidad))
+                throw PlanInvalido("La cantidad de partidas debe ser un número entero mayor o igual a 1.");
+
+            // Por bloque, antes de sumar: evita desbordar con numeros enormes.
+            if (bloque.Cantidad > MaximoPartidas)
+                throw DemasiadasPartidas();
+
+            var habilitados = motores.Obtener(bloque.Juego).Parametros;
+
+            foreach (var (nombre, valor) in bloque.Parametros ?? new Dictionary<string, int>())
+            {
+                if (!habilitados.TryGetValue(nombre, out int permitido))
+                    throw PlanInvalido($"{TiposJuego.Nombre(bloque.Juego)} no admite el parámetro \"{nombre}\".");
+
+                if (valor != permitido)
+                    throw PlanInvalido($"{TiposJuego.Nombre(bloque.Juego)} solo admite {nombre} = {permitido}.");
+            }
+        }
+
+        if (plan.Bloques.Sum(b => b.Cantidad) > MaximoPartidas)
+            throw DemasiadasPartidas();
+    }
+
+    private static ReglaNegocioException DemasiadasPartidas()
+    {
+        return PlanInvalido($"Una sesión admite como máximo {MaximoPartidas} partidas.");
+    }
+
+    private static ReglaNegocioException PlanInvalido(string mensaje)
+    {
+        return new ReglaNegocioException(TipoError.Invalido, "plan_invalido", mensaje);
+    }
+
+    private static PlanRequest PlanDe(string juego) => new([new BloquePlanDto(juego, 1)]);
+
+    private async Task AgregarPlanAsync(Guid idSesion, PlanRequest plan, CancellationToken ct)
+    {
+        var juegos = await db.Juegos.ToDictionaryAsync(j => j.Tipo, ct);
+        int numero = 1;
+
+        foreach (var bloque in plan.Bloques)
+        {
+            if (!juegos.TryGetValue(bloque.Juego, out var juego))
+                throw new InvalidOperationException($"Falta el juego {bloque.Juego} en la tabla juego");
+
+            for (int i = 0; i < (int)bloque.Cantidad; i++)
+            {
+                db.Partida.Add(new Partidum
+                {
+                    IdPartida = Guid.NewGuid(),
+                    IdJuego = juego.IdJuego,
+                    IdSesion = idSesion,
+                    NumeroPartida = numero++,
+                    Estado = EstadosPartida.Pendiente,
+                    Configuracion = JsonSerializer.Serialize(motores.Obtener(bloque.Juego).Parametros)
+                });
+            }
+        }
     }
 
     private async Task IniciarPrimeraPartidaAsync(Sesion sesion, CancellationToken ct)
     {
         // Salas creadas antes de HU-07: no tienen una partida guardada.
         if (sesion.Partida.Count == 0)
-            await AgregarPartidaAsync(sesion.IdSesion, JuegoCuatroEnLinea, ct);
+            await AgregarPlanAsync(sesion.IdSesion, PlanDe(JuegoCuatroEnLinea), ct);
 
         IniciarPartida(sesion, sesion.Partida.OrderBy(p => p.NumeroPartida).First());
         sesion.Estado = EstadosSesion.EnCurso;
@@ -344,9 +460,14 @@ public sealed class SesionService
             .OrderByDescending(p => p.NumeroPartida)
             .FirstOrDefault();
 
-        string juego = sesion.Partida
+        var plan = sesion.Partida
             .OrderBy(p => p.NumeroPartida)
-            .FirstOrDefault()?.IdJuegoNavigation.Tipo ?? JuegoCuatroEnLinea;
+            .Select(p => new PartidaPlanDto(p.IdPartida, p.NumeroPartida, p.IdJuegoNavigation.Tipo, p.Estado))
+            .ToList();
+
+        var tipos = plan.Select(p => p.Juego)
+            .DefaultIfEmpty(JuegoCuatroEnLinea)
+            .Distinct();
 
         return new SesionDto(
             sesion.IdSesion,
@@ -358,8 +479,9 @@ public sealed class SesionService
                 .Select(p => ADto(p))
                 .ToList(),
             partidaActual?.IdPartida,
-            TiposJuego.Nombre(juego),
-            1);
+            string.Join(" y ", tipos.Select(TiposJuego.Nombre)),
+            Math.Max(1, plan.Count),
+            plan);
     }
 
     internal static ParticipanteDto ADto(Participante p)

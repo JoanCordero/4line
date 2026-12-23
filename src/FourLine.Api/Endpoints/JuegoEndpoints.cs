@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace FourLine.Api.Endpoints;
 
 /// <summary>
-/// HU-04 a HU-08: API HTTP de sesiones y jugadas.
+/// HU-04 a HU-08 y HU-10: API HTTP de sesiones y jugadas.
 /// </summary>
 public static class JuegoEndpoints
 {
@@ -63,8 +63,10 @@ public static class JuegoEndpoints
             return Results.Ok(sesion);
         });
 
-        api.MapPost("/sesiones/{codigo}/confirmar", async (
+        // HU-10
+        api.MapPut("/sesiones/{codigo}/plan", async (
             string codigo,
+            PlanRequest plan,
             HttpContext http,
             SesionService sesiones,
             IHubContext<JuegoHub> hub,
@@ -73,7 +75,23 @@ public static class JuegoEndpoints
             if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
                 return SinIdentidad();
 
-            var sesion = await sesiones.ConfirmarAsync(codigo, idJugador, ct);
+            var sesion = await sesiones.CambiarPlanAsync(codigo, idJugador, plan, ct);
+            await AnunciarSesionAsync(hub, sesion);
+            return Results.Ok(sesion);
+        });
+
+        api.MapPost("/sesiones/{codigo}/confirmar", async (
+            string codigo,
+            Guid? plan,
+            HttpContext http,
+            SesionService sesiones,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.ConfirmarAsync(codigo, idJugador, plan, ct);
             await AnunciarSesionAsync(hub, sesion);
             return Results.Ok(sesion);
         });
