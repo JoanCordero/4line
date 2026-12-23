@@ -1,5 +1,6 @@
 @page "/"
 @namespace FourLine.UI.Pages
+@using FourLine.Contracts
 @using FourLine.UI.Components
 @using FourLine.UI.Servicios
 @implements IDisposable
@@ -22,10 +23,20 @@
             Jugando como <strong>@Actual.Jugador!.NombreUsuario</strong>
         </p>
 
-        @* HU-05 *@
+        @* HU-05 y HU-07 *@
         <div class="fl-card">
             <h2>Crear sala</h2>
-            <p class="fl-muted">Cuatro en Línea · 1 partida</p>
+            <div class="fl-options" role="group" aria-label="Juego">
+                @foreach (var tipo in TiposJuego.Disponibles)
+                {
+                    <button type="button"
+                            class="fl-button fl-choice"
+                            aria-pressed="@(juego == tipo ? "true" : "false")"
+                            @onclick="() => juego = tipo">
+                        @TiposJuego.Nombre(tipo)
+                    </button>
+                }
+            </div>
             <button type="button" class="fl-button" disabled="@ocupado" @onclick="CrearAsync">
                 Crear sala
             </button>
@@ -55,6 +66,7 @@
 </section>
 
 @code {
+    private string juego = TiposJuego.CuatroEnLinea;
     private string? codigo;
     private string? error;
     private bool ocupado;
@@ -67,7 +79,7 @@
     {
         await EjecutarAsync(async () =>
         {
-            var sesion = await Api.CrearSesionAsync();
+            var sesion = await Api.CrearSesionAsync(juego);
             Nav.NavigateTo($"sala/{sesion.Codigo}");
         });
     }

@@ -1,0 +1,147 @@
+.game-container {
+    max-width: 620px;
+    margin: 20px auto;
+    padding: 20px;
+    background: #10141f;
+    color: #ffffff;
+    border-radius: 16px;
+    font-family: Arial, sans-serif;
+}
+
+.game-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.game-header h1 {
+    margin: 0;
+    font-size: 36px;
+    font-style: italic;
+    color: #fbbf24;
+}
+
+.connection {
+    color: #b8c6d9;
+    font-size: 13px;
+}
+
+.game-progress {
+    color: #b8c6d9;
+    font-size: 14px;
+    margin: 12px 0;
+}
+
+.players {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+.player {
+    padding: 12px;
+    border-radius: 8px;
+    background: #1b2232;
+}
+
+.player-one {
+    border: 1px solid #fbbf24;
+    color: #fbbf24;
+}
+
+.player-two {
+    border: 1px solid #ef4444;
+    color: #f87171;
+}
+
+.player.active {
+    box-shadow: 0 0 0 2px #fbbf24;
+}
+
+.pairs {
+    display: block;
+    margin-top: 4px;
+    font-size: 14px;
+}
+
+.memory-board {
+    display: grid;
+    gap: 8px;
+    background: #243145;
+    padding: 10px;
+    border-radius: 12px;
+}
+
+.card {
+    position: relative;
+    min-width: 0;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    font-size: clamp(24px, 9vw, 48px);
+    line-height: 1;
+}
+
+.hidden-card {
+    background: #7f1d1d;
+    border-color: #dc2626;
+    color: #fecaca;
+}
+
+.hidden-card:not(:disabled) {
+    cursor: pointer;
+}
+
+.hidden-card:hover:not(:disabled),
+.hidden-card:focus-visible {
+    background: #dc2626;
+}
+
+.visible {
+    background: #f8fafc;
+    border-color: #ffffff;
+    color: #10141f;
+}
+
+.matched-one,
+.matched-two {
+    background: #1b2232;
+}
+
+.matched-one {
+    border-color: #fbbf24;
+    color: #fbbf24;
+}
+
+.matched-two {
+    border-color: #ef4444;
+    color: #f87171;
+}
+
+.owner {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 14px;
+}
+
+.game-status {
+    margin: 22px 0 4px;
+    text-align: center;
+    color: #fbbf24;
+}
+
+@media (max-width: 480px) {
+    .game-container {
+        padding: 12px;
+    }
+
+    .memory-board {
+        gap: 5px;
+        padding: 6px;
+    }
+}

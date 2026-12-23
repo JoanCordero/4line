@@ -1,0 +1,112 @@
+@namespace FourLine.UI.Components
+@using FourLine.Contracts
+@using Microsoft.AspNetCore.Components
+
+@* HU-07: representa la vista publica de Memoria. Las reglas estan en el servidor. *@
+<section class="game-container">
+
+    <header class="game-header">
+        <h1>4LINE</h1>
+        <span class="connection">
+            @(Connected ? "Conectado" : "Sin conexión")
+        </span>
+    </header>
+
+    <p class="game-progress">
+        Memoria · Partida @GameNumber de @TotalGames
+    </p>
+
+    <div class="players">
+        <div class="player player-one @(CurrentPlayer == 1 ? "active" : "")">
+            <strong>● @PlayerOne</strong>
+            <span class="pairs">Pares: @Memoria.ParesJugador1</span>
+        </div>
+
+        <div class="player player-two @(CurrentPlayer == 2 ? "active" : "")">
+            <strong>◆ @PlayerTwo</strong>
+            <span class="pairs">Pares: @Memoria.ParesJugador2</span>
+        </div>
+    </div>
+
+    <div class="memory-board" style="grid-template-columns: repeat(@Memoria.Columnas, minmax(0, 1fr))">
+        @foreach (var carta in Memoria.Cartas)
+        {
+            <button type="button"
+                    @key="carta.Numero"
+                    class="card @GetCardClass(carta)"
+                    aria-label="@GetLabel(carta)"
+                    disabled>
+                <span class="face">@GetSymbol(carta)</span>
+                @if (carta.Jugador is int jugador)
+                {
+                    <span class="owner">@(jugador == 1 ? "●" : "◆")</span>
+                }
+            </button>
+        }
+    </div>
+
+    <p class="game-status" role="status">
+        @StatusText
+    </p>
+
+</section>
+
+@code {
+    private static readonly string[] Symbols = ["★", "♥", "♣", "♪", "☂", "☾", "⚑", "✿"];
+    private static readonly string[] Names = ["estrella", "corazón", "trébol", "nota", "paraguas", "luna", "bandera", "flor"];
+
+    [Parameter, EditorRequired]
+    public EstadoMemoriaDto Memoria { get; set; } = default!;
+
+    [Parameter]
+    public string PlayerOne { get; set; } = "Jugador 1";
+
+    [Parameter]
+    public string PlayerTwo { get; set; } = "Jugador 2";
+
+    [Parameter]
+    public int? CurrentPlayer { get; set; }
+
+    [Parameter]
+    public int LocalPlayer { get; set; } = 1;
+
+    [Parameter]
+    public bool Connected { get; set; } = true;
+
+    [Parameter]
+    public int GameNumber { get; set; } = 1;
+
+    [Parameter]
+    public int TotalGames { get; set; } = 1;
+
+    private string StatusText
+    {
+        get
+        {
+            if (!Connected)
+                return "Esperando conexión...";
+
+            return CurrentPlayer == LocalPlayer
+                ? "Las cartas están listas. Empezás vos."
+                : "Las cartas están listas. Empieza tu contrincante.";
+        }
+    }
+
+    private static string GetSymbol(CartaDto carta) =>
+        carta.Valor is int valor ? Symbols[valor - 1] : "?";
+
+    private static string GetLabel(CartaDto carta) =>
+        carta.Valor is int valor
+            ? $"Carta {carta.Numero}: {Names[valor - 1]}"
+            : $"Carta {carta.Numero}, oculta";
+
+    private static string GetCardClass(CartaDto carta)
+    {
+        return carta.Estado switch
+        {
+            EstadosCarta.Visible => "visible",
+            EstadosCarta.Emparejada => carta.Jugador == 1 ? "matched-one" : "matched-two",
+            _ => "hidden-card"
+        };
+    }
+}

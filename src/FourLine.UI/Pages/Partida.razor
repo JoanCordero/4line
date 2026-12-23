@@ -20,18 +20,33 @@ else if (estado is null)
 }
 else
 {
-    <ConnectFourBoardView
-        Cells="estado.Tablero"
-        PlayerOne="@Nombre(1)"
-        PlayerTwo="@Nombre(2)"
-        CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
-        LocalPlayer="MiPosicion"
-        Winner="estado.GanadorPosicion"
-        IsDraw="estado.Empate"
-        Connected="Sync.Conectado"
-        GameNumber="estado.NumeroPartida"
-        TotalGames="1"
-        ColumnSelected="JugarAsync" />
+    @if (estado.Memoria is not null)
+    {
+        <MemoryBoardView
+            Memoria="estado.Memoria"
+            PlayerOne="@Nombre(1)"
+            PlayerTwo="@Nombre(2)"
+            CurrentPlayer="estado.TurnoPosicion"
+            LocalPlayer="MiPosicion"
+            Connected="Sync.Conectado"
+            GameNumber="estado.NumeroPartida"
+            TotalGames="1" />
+    }
+    else
+    {
+        <ConnectFourBoardView
+            Cells="estado.Tablero"
+            PlayerOne="@Nombre(1)"
+            PlayerTwo="@Nombre(2)"
+            CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
+            LocalPlayer="MiPosicion"
+            Winner="estado.GanadorPosicion"
+            IsDraw="estado.Empate"
+            Connected="Sync.Conectado"
+            GameNumber="estado.NumeroPartida"
+            TotalGames="1"
+            ColumnSelected="JugarAsync" />
+    }
 
     @if (aviso is not null)
     {

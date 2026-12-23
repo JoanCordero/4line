@@ -36,9 +36,9 @@ public sealed class ApiCliente
         return await EnviarAsync<List<JugadorDto>>(HttpMethod.Get, "api/jugadores", null, ct);
     }
 
-    public Task<SesionDto> CrearSesionAsync(CancellationToken ct = default)
+    public Task<SesionDto> CrearSesionAsync(string juego, CancellationToken ct = default)
     {
-        return EnviarAsync<SesionDto>(HttpMethod.Post, "api/sesiones", null, ct);
+        return EnviarAsync<SesionDto>(HttpMethod.Post, $"api/sesiones?juego={Uri.EscapeDataString(juego)}", null, ct);
     }
 
     public Task<SesionDto> ObtenerSesionAsync(string codigo, CancellationToken ct = default)
