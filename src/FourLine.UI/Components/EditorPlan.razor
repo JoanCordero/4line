@@ -1,0 +1,102 @@
+@namespace FourLine.UI.Components
+@using System.Globalization
+@using FourLine.Contracts
+@using Microsoft.AspNetCore.Components
+
+@* HU-10: editor del plan. El servidor valida; aqui solo se arma la solicitud. *@
+@for (int i = 0; i < filas.Count; i++)
+{
+    int indice = i;
+    var fila = filas[i];
+
+    <div class="fl-plan-row" @key="fila">
+        <select aria-label="@($"Juego {indice + 1}")" @bind="fila.Juego">
+            @foreach (var tipo in TiposJuego.Disponibles)
+            {
+                <option value="@tipo">@TiposJuego.Nombre(tipo)</option>
+            }
+        </select>
+        <input inputmode="numeric" aria-label="@($"Cantidad {indice + 1}")" @bind="fila.Cantidad" />
+        <button type="button" class="fl-icon" aria-label="Subir" disabled="@(indice == 0)" @onclick="() => Mover(indice, -1)">↑</button>
+        <button type="button" class="fl-icon" aria-label="Bajar" disabled="@(indice == filas.Count - 1)" @onclick="() => Mover(indice, 1)">↓</button>
+        <button type="button" class="fl-icon" aria-label="Quitar" disabled="@(filas.Count == 1)" @onclick="() => filas.RemoveAt(indice)">✕</button>
+    </div>
+}
+
+@if (error is not null)
+{
+    <p class="fl-error" role="alert">@error</p>
+}
+
+<button type="button" class="fl-button fl-secondary" @onclick="Agregar">Agregar juego</button>
+
+<div class="fl-options">
+    <button type="button" class="fl-button fl-secondary" disabled="@Ocupado" @onclick="Cancelar">Cancelar</button>
+    <button type="button" class="fl-button" disabled="@Ocupado" @onclick="EnviarAsync">Guardar plan</button>
+</div>
+
+@code {
+    private sealed class Fila
+    {
+        public string Juego { get; set; } = TiposJuego.CuatroEnLinea;
+        public string Cantidad { get; set; } = "1";
+    }
+
+    private readonly List<Fila> filas = [];
+    private string? error;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PartidaPlanDto> Plan { get; set; } = [];
+
+    [Parameter]
+    public bool Ocupado { get; set; }
+
+    [Parameter]
+    public EventCallback<PlanRequest> Guardar { get; set; }
+
+    [Parameter]
+    public EventCallback Cancelar { get; set; }
+
+    // Solo al abrir: si la sala se actualiza, no se pierde lo que se edita.
+    protected override void OnInitialized()
+    {
+        foreach (var partida in Plan)
+        {
+            if (filas.Count > 0 && filas[^1].Juego == partida.Juego)
+                filas[^1].Cantidad = (int.Parse(filas[^1].Cantidad) + 1).ToString();
+            else
+                filas.Add(new Fila { Juego = partida.Juego });
+        }
+
+        if (filas.Count == 0)
+            Agregar();
+    }
+
+    private void Agregar() => filas.Add(new Fila());
+
+    private void Mover(int indice, int cambio)
+    {
+        (filas[indice], filas[indice + cambio]) = (filas[indice + cambio], filas[indice]);
+    }
+
+    private async Task EnviarAsync()
+    {
+        error = null;
+        var bloques = new List<BloquePlanDto>();
+
+        foreach (var fila in filas)
+        {
+            string texto = fila.Cantidad.Trim().Replace(',', '.');
+
+            if (!decimal.TryParse(texto, NumberStyles.Number, CultureInfo.InvariantCulture, out var cantidad))
+            {
+                error = "La cantidad debe ser un número.";
+                return;
+            }
+
+            bloques.Add(new BloquePlanDto(fila.Juego, cantidad));
+        }
+
+        await Guardar.InvokeAsync(new PlanRequest(bloques));
+    }
+}

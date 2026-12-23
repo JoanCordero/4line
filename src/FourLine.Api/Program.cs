@@ -65,7 +65,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-// HU-04 a HU-08
+// HU-04 a HU-08 y HU-10
 app.MapJuegoEndpoints();
 app.MapHub<JuegoHub>(SincronizacionHub.Ruta);
 

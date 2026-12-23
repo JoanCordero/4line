@@ -28,7 +28,36 @@
         <div class="fl-card fl-center">
             <p class="fl-muted">Código de la sala</p>
             <p class="fl-code" aria-label="Código de la sala">@sesion.Codigo</p>
-            <p class="fl-muted">@sesion.Juego · @sesion.CantidadPartidas partida · @TextoEstado</p>
+            <p class="fl-muted">@sesion.Juego · @sesion.CantidadPartidas @(sesion.CantidadPartidas == 1 ? "partida" : "partidas") · @TextoEstado</p>
+        </div>
+
+        @* CA-10.1: ambos ven el plan en orden *@
+        <div class="fl-card">
+            <h2>Plan de la sesión</h2>
+
+            @if (editandoPlan)
+            {
+                <EditorPlan Plan="sesion.Plan ?? []"
+                            Ocupado="ocupado"
+                            Guardar="GuardarPlanAsync"
+                            Cancelar="() => editandoPlan = false" />
+            }
+            else
+            {
+                <ol class="fl-plan">
+                    @foreach (var partida in sesion.Plan ?? [])
+                    {
+                        <li>@TiposJuego.Nombre(partida.Juego)</li>
+                    }
+                </ol>
+
+                @if (PuedeCambiarPlan)
+                {
+                    <button type="button" class="fl-button fl-secondary" disabled="@ocupado" @onclick="() => editandoPlan = true">
+                        Cambiar plan
+                    </button>
+                }
+            }
         </div>
 
         @* CA-06.1: ambos ven participantes y parametros *@
@@ -58,7 +87,7 @@
             {
                 <button type="button"
                         class="fl-button"
-                        disabled="@(ocupado || sesion.Participantes.Count < 2)"
+                        disabled="@(ocupado || editandoPlan || sesion.Participantes.Count < 2)"
                         @onclick="ConfirmarAsync">
                     Confirmar configuración
                 </button>
@@ -68,6 +97,11 @@
         @if (error is not null)
         {
             <p class="fl-error" role="alert">@error</p>
+        }
+
+        @if (avisoPlan && Soy is { Confirmado: false })
+        {
+            <p class="fl-muted" role="status">El plan cambió. Revisalo y confirmá de nuevo.</p>
         }
 
         <p class="fl-muted fl-center">@(Sync.Conectado ? "Conectado" : "Sin conexión en tiempo real")</p>
@@ -81,6 +115,12 @@
     private SesionDto? sesion;
     private string? error;
     private bool ocupado;
+    private bool editandoPlan;
+    private bool avisoPlan;
+
+    // HU-10: solo el creador (plaza 1) y antes de iniciar.
+    private bool PuedeCambiarPlan =>
+        Soy?.Posicion == 1 && sesion?.Estado is EstadosSesion.EnEspera or EstadosSesion.Lista;
 
     private ParticipanteDto? Soy =>
         sesion?.Participantes.SingleOrDefault(p => p.IdJugador == Actual.Jugador?.IdJugador);
@@ -130,7 +170,9 @@
         {
             try
             {
+                bool habiaConfirmado = Soy?.Confirmado == true;
                 sesion = await Api.ObtenerSesionAsync(Codigo);
+                avisoPlan = habiaConfirmado && Soy?.Confirmado == false || avisoPlan;
                 IrAPartidaSiInicio();
             }
             catch (Exception ex) when (ex is ApiException or HttpRequestException)
@@ -144,7 +186,16 @@
 
     private async Task UnirseAsync() => await EjecutarAsync(() => Api.UnirseAsync(Codigo));
 
-    private async Task ConfirmarAsync() => await EjecutarAsync(() => Api.ConfirmarAsync(Codigo));
+    private async Task ConfirmarAsync() => await EjecutarAsync(() => Api.ConfirmarAsync(Codigo, sesion?.IdPlan));
+
+    private async Task GuardarPlanAsync(PlanRequest plan)
+    {
+        await EjecutarAsync(() => Api.CambiarPlanAsync(Codigo, plan));
+
+        // Si se rechazo, el editor queda abierto para corregirlo.
+        if (error is null)
+            editandoPlan = false;
+    }
 
     private async Task EjecutarAsync(Func<Task<SesionDto>> accion)
     {

@@ -30,8 +30,15 @@ public sealed record SesionDto(
     IReadOnlyList<ParticipanteDto> Participantes,
     Guid? IdPartidaActual,
     string Juego,
-    int CantidadPartidas)
+    int CantidadPartidas,
+    IReadOnlyList<PartidaPlanDto>? Plan = null)
 {
+    /// <summary>
+    /// Identifica la version del plan (HU-10): cambia cada vez que el creador
+    /// guarda otro plan. Se envia al confirmar.
+    /// </summary>
+    public Guid? IdPlan => Plan is { Count: > 0 } ? Plan[0].IdPartida : null;
+
     public int PlazasLibres => 2 - Participantes.Count;
 }
 
