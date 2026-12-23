@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace FourLine.Api.Endpoints;
 
 /// <summary>
-/// HU-04, HU-05 y HU-06: API HTTP de sesiones y jugadas.
+/// HU-04 a HU-07: API HTTP de sesiones y jugadas.
 /// </summary>
 public static class JuegoEndpoints
 {
@@ -25,8 +25,9 @@ public static class JuegoEndpoints
             return Results.Ok(await sesiones.ListarJugadoresAsync(ct));
         });
 
-        // HU-05
+        // HU-05 y HU-07 (juego elegido; sin indicarlo, Cuatro en Linea)
         api.MapPost("/sesiones", async (
+            string? juego,
             HttpContext http,
             SesionService sesiones,
             CancellationToken ct) =>
@@ -34,7 +35,7 @@ public static class JuegoEndpoints
             if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
                 return SinIdentidad();
 
-            var sesion = await sesiones.CrearAsync(idJugador, ct);
+            var sesion = await sesiones.CrearAsync(idJugador, juego ?? TiposJuego.CuatroEnLinea, ct);
             return Results.Created($"/api/sesiones/{sesion.Codigo}", sesion);
         });
 
@@ -106,13 +107,7 @@ public static class JuegoEndpoints
             if (respuesta.Aplicada && respuesta.Estado is not null)
             {
                 // El cambio ya esta guardado: recien ahora se anuncia (RNF-03).
-                await hub.Clients
-                    .Group(JuegoHub.GrupoPartida(idPartida))
-                    .SendAsync(
-                        SincronizacionHub.EventoPartidaActualizada,
-                        idPartida,
-                        respuesta.Estado.Version,
-                        ct);
+                await AnunciarPartidaAsync(hub, respuesta.Estado);
             }
 
             return respuesta.Resultado switch
@@ -127,6 +122,14 @@ public static class JuegoEndpoints
         });
 
         return app;
+    }
+
+    // Sin CancellationToken: si quien jugo se desconecta, el rival igual se entera.
+    private static Task AnunciarPartidaAsync(IHubContext<JuegoHub> hub, EstadoPartidaDto estado)
+    {
+        return hub.Clients
+            .Group(JuegoHub.GrupoPartida(estado.IdPartida))
+            .SendAsync(SincronizacionHub.EventoPartidaActualizada, estado.IdPartida, estado.Version);
     }
 
     private static Task AnunciarSesionAsync(IHubContext<JuegoHub> hub, SesionDto sesion)

@@ -4,7 +4,8 @@ namespace FourLine.Contracts;
 
 /// <summary>
 /// Estado confirmado por el servidor. El cliente solo lo representa.
-/// Tablero: filas de arriba hacia abajo, 0 = vacia, 1 y 2 = posicion del jugador.
+/// Juego indica cual vista usar: Tablero (Cuatro en Linea: filas de arriba hacia
+/// abajo, 0 = vacia, 1 y 2 = posicion del jugador) o Memoria (HU-07).
 /// </summary>
 public sealed record EstadoPartidaDto(
     Guid IdPartida,
@@ -17,7 +18,9 @@ public sealed record EstadoPartidaDto(
     int? GanadorPosicion,
     bool Empate,
     IReadOnlyList<ParticipanteDto> Participantes,
-    UltimaJugadaDto? UltimaJugada);
+    UltimaJugadaDto? UltimaJugada,
+    string Juego = TiposJuego.CuatroEnLinea,
+    EstadoMemoriaDto? Memoria = null);
 
 public sealed record UltimaJugadaDto(int NumeroJugada, int Posicion, int Columna, int Fila);
 

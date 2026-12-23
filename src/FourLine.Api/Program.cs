@@ -3,6 +3,7 @@ using FourLine.Api.Endpoints;
 using FourLine.Api.Hubs;
 using FourLine.Contracts;
 using FourLine.Infrastructure.Partidas;
+using FourLine.Infrastructure.Partidas.Motores;
 using FourLine.Infrastructure.Persistence;
 using FourLine.Infrastructure.Sesiones;
 
@@ -16,6 +17,7 @@ builder.Services.AddDbContext<FourLineDbContext>(options =>
     )
 );
 
+builder.Services.AddSingleton(RegistroMotores.PorDefecto);
 builder.Services.AddScoped<SesionService>();
 builder.Services.AddScoped<PartidaService>();
 builder.Services.AddSignalR();
@@ -62,7 +64,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-// HU-04, HU-05 y HU-06
+// HU-04 a HU-07
 app.MapJuegoEndpoints();
 app.MapHub<JuegoHub>(SincronizacionHub.Ruta);
 

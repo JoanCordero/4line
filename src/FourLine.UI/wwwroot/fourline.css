@@ -98,3 +98,17 @@
     padding: 8px 0;
     border-bottom: 1px solid #243145;
 }
+
+/* HU-07: elegir el juego. La opcion elegida se distingue por borde y marca. */
+.fl-button.fl-choice {
+    background: #10141f;
+    border: 2px solid #384963;
+    color: #b8c6d9;
+}
+
+.fl-button.fl-choice[aria-pressed="true"] {
+    border-color: #fbbf24;
+    color: #fbbf24;
+}
+
+.fl-button.fl-choice[aria-pressed="true"]::before { content: "✓ "; }

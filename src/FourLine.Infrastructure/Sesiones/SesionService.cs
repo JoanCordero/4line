@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using FourLine.Contracts;
-using FourLine.Infrastructure.Partidas;
+using FourLine.Infrastructure.Partidas.Motores;
 using FourLine.Infrastructure.Persistence;
 using FourLine.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -8,11 +9,13 @@ using Microsoft.EntityFrameworkCore;
 namespace FourLine.Infrastructure.Sesiones;
 
 /// <summary>
-/// HU-05 (creacion de sesion basica) y HU-06 (ingreso por codigo y confirmacion).
+/// HU-05 (creacion de sesion basica), HU-06 (ingreso por codigo y confirmacion)
+/// y HU-07 (inicio de la partida con el juego elegido). La partida se guarda
+/// PENDIENTE al crear la sala y se inicia cuando ambos confirman.
 /// </summary>
 public sealed class SesionService
 {
-    public const string JuegoCuatroEnLinea = "CUATRO_EN_LINEA";
+    public const string JuegoCuatroEnLinea = TiposJuego.CuatroEnLinea;
 
     // Sin O, 0, I ni 1 para evitar confusiones al dictar el codigo.
     // Sigue cumpliendo el CHECK ^[A-Z0-9]{6}$ de la tabla sesion.
@@ -22,16 +25,23 @@ public sealed class SesionService
 
     private readonly FourLineDbContext db;
     private readonly Func<string> generarCodigo;
+    private readonly RegistroMotores motores;
 
     public SesionService(FourLineDbContext db)
-        : this(db, GenerarCodigo)
+        : this(db, RegistroMotores.PorDefecto)
     {
     }
 
-    internal SesionService(FourLineDbContext db, Func<string> generarCodigo)
+    public SesionService(FourLineDbContext db, RegistroMotores motores)
+        : this(db, GenerarCodigo, motores)
+    {
+    }
+
+    internal SesionService(FourLineDbContext db, Func<string> generarCodigo, RegistroMotores? motores = null)
     {
         this.db = db;
         this.generarCodigo = generarCodigo;
+        this.motores = motores ?? RegistroMotores.PorDefecto;
     }
 
     public static string GenerarCodigo()
@@ -56,10 +66,22 @@ public sealed class SesionService
     /// <summary>
     /// CA-05.1: guarda la sala con el creador en la plaza 1, una plaza libre
     /// y un codigo unico. CA-05.2: queda EN_ESPERA.
+    /// HU-07: el creador elige el juego; si no indica uno, Cuatro en Linea.
     /// </summary>
-    public async Task<SesionDto> CrearAsync(Guid idJugador, CancellationToken ct = default)
+    public async Task<SesionDto> CrearAsync(
+        Guid idJugador,
+        string juego = JuegoCuatroEnLinea,
+        CancellationToken ct = default)
     {
         await ObtenerJugadorAsync(idJugador, ct);
+
+        if (!motores.Contiene(juego))
+        {
+            throw new ReglaNegocioException(
+                TipoError.Invalido,
+                "juego_no_disponible",
+                "Ese juego no está disponible.");
+        }
 
         for (int intento = 0; intento < IntentosCodigo; intento++)
         {
@@ -86,6 +108,7 @@ public sealed class SesionService
             });
 
             db.Sesions.Add(sesion);
+            await AgregarPartidaAsync(sesion.IdSesion, juego, ct);
 
             try
             {
@@ -113,6 +136,7 @@ public sealed class SesionService
             .Include(s => s.Participantes)
                 .ThenInclude(p => p.IdJugadorNavigation)
             .Include(s => s.Partida)
+                .ThenInclude(p => p.IdJuegoNavigation)
             .SingleOrDefaultAsync(s => s.CodSesion == normalizado, ct)
             ?? throw SesionNoEncontrada();
 
@@ -184,7 +208,7 @@ public sealed class SesionService
     /// <summary>
     /// CA-05.2 y CA-06.2: la sesion solo inicia cuando hay dos jugadores
     /// distintos y ambos confirman. Al confirmar el segundo, se crea la
-    /// primera partida de Cuatro en Linea con un estado inicial valido.
+    /// partida del juego elegido con un estado inicial valido (CA-07.1).
     /// </summary>
     public async Task<SesionDto> ConfirmarAsync(string codigo, Guid idJugador, CancellationToken ct = default)
     {
@@ -228,40 +252,52 @@ public sealed class SesionService
         return await ObtenerAsync(sesion.CodSesion, ct);
     }
 
-    private async Task IniciarPrimeraPartidaAsync(Sesion sesion, CancellationToken ct)
+    private async Task AgregarPartidaAsync(Guid idSesion, string tipo, CancellationToken ct)
     {
-        var juego = await db.Juegos.SingleOrDefaultAsync(j => j.Tipo == JuegoCuatroEnLinea, ct)
-            ?? throw new InvalidOperationException("Falta el juego CUATRO_EN_LINEA en la tabla juego");
+        var juego = await db.Juegos.SingleOrDefaultAsync(j => j.Tipo == tipo, ct)
+            ?? throw new InvalidOperationException($"Falta el juego {tipo} en la tabla juego");
 
-        var inicio = DateTime.UtcNow;
-
-        var partida = new Partidum
+        db.Partida.Add(new Partidum
         {
             IdPartida = Guid.NewGuid(),
             IdJuego = juego.IdJuego,
-            IdSesion = sesion.IdSesion,
+            IdSesion = idSesion,
             NumeroPartida = 1,
-            FechaInicio = inicio,
-            Estado = EstadosPartida.EnCurso,
-            Configuracion = """{"filas":6,"columnas":7}"""
-        };
+            Estado = EstadosPartida.Pendiente,
+            Configuracion = JsonSerializer.Serialize(motores.Obtener(tipo).Parametros)
+        });
+    }
 
-        // Sprint 1: empieza el creador (plaza 1). La alternancia del primer
-        // turno entre partidas se agrega con HU-11.
+    private async Task IniciarPrimeraPartidaAsync(Sesion sesion, CancellationToken ct)
+    {
+        // Salas creadas antes de HU-07: no tienen una partida guardada.
+        if (sesion.Partida.Count == 0)
+            await AgregarPartidaAsync(sesion.IdSesion, JuegoCuatroEnLinea, ct);
+
+        IniciarPartida(sesion, sesion.Partida.OrderBy(p => p.NumeroPartida).First());
+        sesion.Estado = EstadosSesion.EnCurso;
+    }
+
+    private void IniciarPartida(Sesion sesion, Partidum partida)
+    {
+        var inicio = DateTime.UtcNow;
+
+        partida.Estado = EstadosPartida.EnCurso;
+        partida.FechaInicio = inicio;
+
+        // Empieza el creador (plaza 1). La alternancia del primer turno entre
+        // partidas se agrega con HU-11.
         var primero = sesion.Participantes.Single(p => p.Posicion == 1);
 
-        db.Partida.Add(partida);
         db.EstadoPartida.Add(new EstadoPartidum
         {
             IdPartida = partida.IdPartida,
             IdSesion = sesion.IdSesion,
             IdParticipanteTurno = primero.IdParticipante,
-            Tablero = TableroJson.Vacio(),
+            Tablero = motores.Obtener(partida.IdJuegoNavigation.Tipo).CrearTablero(),
             Version = 0,
             FechaActualizacion = inicio
         });
-
-        sesion.Estado = EstadosSesion.EnCurso;
     }
 
     private async Task<Sesion> CargarParaActualizarAsync(string codigo, CancellationToken ct)
@@ -280,6 +316,7 @@ public sealed class SesionService
             .Include(s => s.Participantes)
                 .ThenInclude(p => p.IdJugadorNavigation)
             .Include(s => s.Partida)
+                .ThenInclude(p => p.IdJuegoNavigation)
             .SingleAsync(s => s.IdSesion == idSesion, ct);
     }
 
@@ -307,6 +344,10 @@ public sealed class SesionService
             .OrderByDescending(p => p.NumeroPartida)
             .FirstOrDefault();
 
+        string juego = sesion.Partida
+            .OrderBy(p => p.NumeroPartida)
+            .FirstOrDefault()?.IdJuegoNavigation.Tipo ?? JuegoCuatroEnLinea;
+
         return new SesionDto(
             sesion.IdSesion,
             sesion.CodSesion,
@@ -317,7 +358,7 @@ public sealed class SesionService
                 .Select(p => ADto(p))
                 .ToList(),
             partidaActual?.IdPartida,
-            "Cuatro en Línea",
+            TiposJuego.Nombre(juego),
             1);
     }
 

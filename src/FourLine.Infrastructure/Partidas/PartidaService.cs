@@ -1,6 +1,6 @@
 using System.Text.Json;
 using FourLine.Contracts;
-using FourLine.Domain.Games.ConnectFour;
+using FourLine.Infrastructure.Partidas.Motores;
 using FourLine.Infrastructure.Persistence;
 using FourLine.Infrastructure.Persistence.Entities;
 using FourLine.Infrastructure.Sesiones;
@@ -10,16 +10,24 @@ namespace FourLine.Infrastructure.Partidas;
 
 /// <summary>
 /// HU-04: validacion de jugadas en el servidor y estado confirmado.
-/// El cliente envia la columna; el servidor decide si la jugada es valida,
-/// la guarda una sola vez y devuelve el estado vigente.
+/// El cliente envia la columna; el servidor decide si la jugada es
+/// valida, la guarda una sola vez y devuelve el estado vigente. Las reglas de
+/// cada juego estan en su motor (IMotorJuego).
 /// </summary>
 public sealed class PartidaService
 {
     private readonly FourLineDbContext db;
+    private readonly RegistroMotores motores;
 
     public PartidaService(FourLineDbContext db)
+        : this(db, RegistroMotores.PorDefecto)
+    {
+    }
+
+    public PartidaService(FourLineDbContext db, RegistroMotores motores)
     {
         this.db = db;
+        this.motores = motores;
     }
 
     /// <summary>
@@ -29,13 +37,7 @@ public sealed class PartidaService
     {
         var (partida, estado) = await CargarAsync(idPartida, seguimiento: false, ct);
 
-        if (!partida.IdSesionNavigation.Participantes.Any(p => p.IdJugador == idJugador))
-        {
-            throw new ReglaNegocioException(
-                TipoError.Prohibido,
-                "no_participante",
-                "El jugador no pertenece a esta partida.");
-        }
+        ValidarParticipante(partida, idJugador);
 
         return await ADtoAsync(partida, estado, ct);
     }
@@ -152,18 +154,19 @@ public sealed class PartidaService
                 await ADtoAsync(partida, estado, ct));
         }
 
-        // 5. Reglas del motor (HU-01 y HU-02).
-        var tablero = new ConnectFourBoard(TableroJson.Leer(estado.Tablero), participante.Posicion);
+        // 5. Reglas del motor del juego.
+        var ahora = DateTime.UtcNow;
+        var jugada = motores.Obtener(partida.IdJuegoNavigation.Tipo)
+            .Jugar(estado.Tablero, participante.Posicion, solicitud, ahora);
 
-        if (!tablero.TryPlay(participante.Posicion, solicitud.Columna, out int fila))
+        if (jugada.Error is not null)
         {
             return new JugadaResponse(
                 ResultadoJugada.Invalida,
-                "Columna llena o inexistente.",
+                jugada.Error,
                 await ADtoAsync(partida, estado, ct));
         }
 
-        var ahora = DateTime.UtcNow;
         int numeroJugada = await db.Jugada.CountAsync(j => j.IdPartida == idPartida, ct) + 1;
 
         db.Jugada.Add(new Jugadum
@@ -174,20 +177,17 @@ public sealed class PartidaService
             IdSesion = partida.IdSesion,
             IdParticipante = participante.IdParticipante,
             NumeroJugada = numeroJugada,
-            Accion = JsonSerializer.Serialize(new { columna = solicitud.Columna, fila }),
+            Accion = jugada.Accion,
             FechaJugada = ahora
         });
 
         var rival = partida.IdSesionNavigation.Participantes
             .Single(p => p.IdParticipante != participante.IdParticipante);
 
-        estado.Tablero = TableroJson.Serializar(tablero.GetState());
-        estado.Version += 1;
-        estado.FechaActualizacion = ahora;
-        estado.IdParticipanteTurno = tablero.IsFinished ? null : rival.IdParticipante;
+        Aplicar(partida, estado, jugada, ahora);
 
-        if (tablero.IsFinished)
-            RegistrarFin(partida, tablero, participante, rival, ahora);
+        if (jugada.Finalizada)
+            RegistrarFin(partida, jugada.Ganador, participante, rival, ahora);
 
         await db.SaveChangesAsync(ct);
         await transaccion.CommitAsync(ct);
@@ -198,9 +198,30 @@ public sealed class PartidaService
             await ADtoAsync(partida, estado, ct));
     }
 
+    private static void Aplicar(Partidum partida, EstadoPartidum estado, JugadaMotor jugada, DateTime ahora)
+    {
+        estado.Tablero = jugada.Tablero;
+        estado.Version += 1;
+        estado.FechaActualizacion = ahora;
+        estado.IdParticipanteTurno = jugada.Turno is int posicion
+            ? partida.IdSesionNavigation.Participantes.Single(p => p.Posicion == posicion).IdParticipante
+            : null;
+    }
+
+    private static void ValidarParticipante(Partidum partida, Guid idJugador)
+    {
+        if (!partida.IdSesionNavigation.Participantes.Any(p => p.IdJugador == idJugador))
+        {
+            throw new ReglaNegocioException(
+                TipoError.Prohibido,
+                "no_participante",
+                "El jugador no pertenece a esta partida.");
+        }
+    }
+
     private void RegistrarFin(
         Partidum partida,
-        ConnectFourBoard tablero,
+        int? ganador,
         Participante jugador,
         Participante rival,
         DateTime ahora)
@@ -211,8 +232,8 @@ public sealed class PartidaService
         // Sprint 1: una sola partida por sesion.
         partida.IdSesionNavigation.Estado = EstadosSesion.Finalizada;
 
-        string resultadoJugador = tablero.Winner.HasValue ? "VICTORIA" : "EMPATE";
-        string resultadoRival = tablero.Winner.HasValue ? "DERROTA" : "EMPATE";
+        string resultadoJugador = Resultado(jugador.Posicion, ganador);
+        string resultadoRival = Resultado(rival.Posicion, ganador);
 
         db.Resultados.Add(new Resultado
         {
@@ -233,12 +254,21 @@ public sealed class PartidaService
         });
     }
 
+    private static string Resultado(int posicion, int? ganador)
+    {
+        if (ganador is null)
+            return "EMPATE";
+
+        return ganador == posicion ? "VICTORIA" : "DERROTA";
+    }
+
     private async Task<(Partidum Partida, EstadoPartidum Estado)> CargarAsync(
         Guid idPartida,
         bool seguimiento,
         CancellationToken ct)
     {
         IQueryable<Partidum> consulta = db.Partida
+            .Include(p => p.IdJuegoNavigation)
             .Include(p => p.IdSesionNavigation)
                 .ThenInclude(s => s.Participantes)
                     .ThenInclude(x => x.IdJugadorNavigation);
@@ -274,7 +304,6 @@ public sealed class PartidaService
             .OrderByDescending(j => j.NumeroJugada)
             .FirstOrDefaultAsync(ct);
 
-        var tablero = TableroJson.Leer(estado.Tablero);
         var participantes = partida.IdSesionNavigation.Participantes;
 
         int? turno = participantes
@@ -282,43 +311,42 @@ public sealed class PartidaService
             .Select(p => (int?)p.Posicion)
             .SingleOrDefault();
 
-        int? ganador = null;
-        bool empate = false;
-
-        if (partida.Estado == EstadosPartida.Finalizada)
-        {
-            var motor = new ConnectFourBoard(tablero, turno);
-            ganador = motor.Winner;
-            empate = motor.IsDraw;
-        }
-
         UltimaJugadaDto? ultima = null;
 
         if (ultimaJugada is not null)
         {
-            var accion = JsonDocument.Parse(ultimaJugada.Accion).RootElement;
+            using var accion = JsonDocument.Parse(ultimaJugada.Accion);
             int posicion = participantes
                 .Single(p => p.IdParticipante == ultimaJugada.IdParticipante)
                 .Posicion;
 
-            ultima = new UltimaJugadaDto(
-                ultimaJugada.NumeroJugada,
-                posicion,
-                accion.GetProperty("columna").GetInt32(),
-                accion.TryGetProperty("fila", out var f) ? f.GetInt32() : 0);
+            // Solo Cuatro en Linea publica la ultima jugada (columna y fila).
+            if (accion.RootElement.TryGetProperty("columna", out var columna))
+            {
+                ultima = new UltimaJugadaDto(
+                    ultimaJugada.NumeroJugada,
+                    posicion,
+                    columna.GetInt32(),
+                    accion.RootElement.TryGetProperty("fila", out var f) ? f.GetInt32() : 0);
+            }
         }
 
-        return new EstadoPartidaDto(
+        string juego = partida.IdJuegoNavigation.Tipo;
+
+        var publico = new EstadoPartidaDto(
             partida.IdPartida,
             partida.IdSesion,
             partida.NumeroPartida,
             partida.Estado,
             estado.Version,
-            tablero,
+            [],
             turno,
-            ganador,
-            empate,
+            null,
+            false,
             participantes.OrderBy(p => p.Posicion).Select(p => SesionService.ADto(p)).ToList(),
-            ultima);
+            ultima,
+            juego);
+
+        return motores.Obtener(juego).Publicar(publico, estado.Tablero, DateTime.UtcNow);
     }
 }
