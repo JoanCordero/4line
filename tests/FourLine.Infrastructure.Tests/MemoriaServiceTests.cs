@@ -243,34 +243,51 @@ public class MemoriaServiceTests
     }
 
     [Fact]
-    public async Task Suspension_ImpideResolverCartasPendientes()
+    public async Task Reanudacion_RecuperaCartasYTurno()
     {
         var partida = await IniciarMemoriaAsync();
 
         await Elegir(partida, Joan, 1);
 
-        var respuesta = await Elegir(partida, Joan, 3);
-        var antes = respuesta.Estado!;
+        var antes = (await Elegir(partida, Joan, 3)).Estado!;
 
-        await new SesionService(new FourLineDbContext(opciones))
-            .SolicitarSuspensionAsync(
-                antes.CodigoSesion, Joan, true);
+        SesionService Sesiones() =>
+            new(new FourLineDbContext(opciones), Motores);
 
-        await new SesionService(new FourLineDbContext(opciones))
-            .SolicitarSuspensionAsync(
-                antes.CodigoSesion, Jimena, true);
+        await Sesiones().SolicitarSuspensionAsync(
+            antes.CodigoSesion, Joan, true);
+
+        await Sesiones().SolicitarSuspensionAsync(
+            antes.CodigoSesion, Jimena, true);
 
         reloj.Avanzar(MotorMemoria.TiempoVisible);
+
+        var primera = await Sesiones().ReanudarAsync(
+            antes.CodigoSesion, Joan, true);
+
+        Assert.Equal(EstadosSesion.Suspendida, primera.Estado);
+
+        var segunda = await Sesiones().ReanudarAsync(
+            antes.CodigoSesion, Jimena, true);
+
+        Assert.Equal(EstadosSesion.EnCurso, segunda.Estado);
+
+        var recuperada = await Servicio().ObtenerEstadoAsync(
+            partida, Joan);
+
+        Assert.Equal(antes.Version, recuperada.Version);
+        Assert.Equal(antes.TurnoPosicion, recuperada.TurnoPosicion);
+
+        Assert.Equal(
+            antes.Memoria!.Cartas.ToArray(),
+            recuperada.Memoria!.Cartas.ToArray());
 
         var (despues, cambio) =
             await Servicio().ResolverAsync(partida, Jimena);
 
-        Assert.False(cambio);
-        Assert.Equal(EstadosSesion.Suspendida, despues.EstadoSesion);
-        Assert.Equal(antes.Version, despues.Version);
-        Assert.Equal(antes.TurnoPosicion, despues.TurnoPosicion);
-
-        Assert.Equal(2, despues.Memoria!.Cartas.Count(
-            c => c.Estado == EstadosCarta.Visible));
+        Assert.True(cambio);
+        Assert.Equal(2, despues.TurnoPosicion);
+        Assert.Equal(antes.Version + 1, despues.Version);
     }
+    
 }

@@ -1,0 +1,171 @@
+@page "/mis-sesiones"
+@namespace FourLine.UI.Pages
+@using FourLine.Contracts
+@using FourLine.UI.Components
+@using FourLine.UI.Servicios
+@implements IDisposable
+@inject ApiCliente Api
+@inject JugadorActual Actual
+@inject NavigationManager Nav
+
+<PageTitle>4LINE · Mis sesiones</PageTitle>
+
+<section class="fl-page">
+
+    <h1 class="fl-title">Mis sesiones</h1>
+
+    @if (!Actual.Elegido)
+    {
+        <SelectorJugador />
+    }
+    else
+    {
+        <p class="fl-muted">
+            Jugador: @Actual.Jugador!.NombreUsuario
+        </p>
+
+        <button class="fl-button fl-secondary"
+                disabled="@cargando"
+                @onclick="CargarAsync">
+            Actualizar sesiones
+        </button>
+
+        @if (cargando)
+        {
+            <p class="fl-muted">Cargando sesiones...</p>
+        }
+        else if (error is not null)
+        {
+            <p class="fl-error" role="alert">@error</p>
+        }
+        else if (sesiones.Count == 0)
+        {
+            <div class="fl-card">
+                <p>No tienes sesiones pendientes.</p>
+            </div>
+        }
+        else
+        {
+            @foreach (var s in sesiones)
+            {
+                <div class="fl-card" @key="s.IdSesion">
+
+                    <h2>@s.Juego</h2>
+
+                    <p>Código: <strong>@s.Codigo</strong></p>
+
+                    <p>Estado: @TextoEstado(s.Estado)</p>
+
+                    <p>
+                        Jugadores:
+                        @string.Join(" y ",
+                            s.Participantes.Select(
+                                p => p.NombreUsuario))
+                    </p>
+
+                    @if (s.Plan?.FirstOrDefault(
+                        p => p.IdPartida == s.IdPartidaActual)
+                        is { } partida)
+                    {
+                        <p>
+                            Partida @partida.Numero
+                            de @s.CantidadPartidas
+                        </p>
+                    }
+
+                    <button class="fl-button"
+                            @onclick="() => Abrir(s)">
+                        @(s.IdPartidaActual is null
+                            ? "Abrir sala"
+                            : "Continuar sesión")
+                    </button>
+
+                </div>
+            }
+        }
+    }
+
+    <button class="fl-button fl-secondary"
+            @onclick="Volver">
+        Volver al menú
+    </button>
+
+</section>
+
+@code {
+    private IReadOnlyList<SesionDto> sesiones = [];
+
+    private bool cargando;
+    private bool cerrada;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actual.Cambio += AlElegirJugador;
+
+        if (Actual.Elegido)
+            await CargarAsync();
+    }
+
+    private void AlElegirJugador() =>
+        _ = InvokeAsync(CargarAsync);
+
+    private async Task CargarAsync()
+    {
+        if (!Actual.Elegido || cerrada)
+            return;
+
+        cargando = true;
+        error = null;
+        sesiones = [];
+
+        try
+        {
+            var resultado = await Api.ListarMisSesionesAsync();
+
+            if (!cerrada)
+                sesiones = resultado;
+        }
+        catch (Exception ex)
+            when (ex is ApiException or HttpRequestException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+
+            if (!cerrada)
+                await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Abrir(SesionDto sesion)
+    {
+        if (sesion.IdPartidaActual is Guid id)
+            Nav.NavigateTo($"partida/{id}");
+        else
+            Nav.NavigateTo($"sala/{sesion.Codigo}");
+    }
+
+    private static string TextoEstado(string estado) =>
+        estado switch
+        {
+            EstadosSesion.Suspendida => "Suspendida",
+            EstadosSesion.EnCurso => "En curso",
+            EstadosSesion.EnEspera => "Esperando jugador",
+            EstadosSesion.Lista => "Esperando confirmación",
+            _ => estado
+        };
+
+    private void Volver()
+    {
+        Nav.NavigateTo("/");
+    }
+
+    public void Dispose()
+    {
+        cerrada = true;
+        Actual.Cambio -= AlElegirJugador;
+    }
+}

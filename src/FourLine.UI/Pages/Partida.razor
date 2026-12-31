@@ -63,10 +63,42 @@ else
         <section class="fl-page">
             <div class="fl-card">
                 <h2>Sesión suspendida</h2>
-
                 <p>El progreso de la sesión se ha guardado.</p>
 
-                <button class="fl-button"
+                @if (MiSolicitudReanudacion)
+                {
+                    <p>Esperando que el otro jugador confirme la reanudación.</p>
+                    <button class="fl-button fl-secondary"
+                            disabled="@reanudando"
+                            @onclick="() => ReanudarAsync(false)">
+                        Cancelar solicitud
+                    </button>
+                }
+                else if (RivalSolicitoReanudacion)
+                {
+                    <p>El otro jugador desea continuar la sesión.</p>
+                    <button class="fl-button"
+                            disabled="@reanudando"
+                            @onclick="() => ReanudarAsync(true)">
+                        Aceptar reanudación
+                    </button>
+                    <button class="fl-button fl-secondary"
+                            disabled="@reanudando"
+                            @onclick="() => ReanudarAsync(false)">
+                        Rechazar
+                    </button>
+                }
+                else
+                {
+                    <button class="fl-button"
+                            disabled="@reanudando"
+                            @onclick="() => ReanudarAsync(true)">
+                        Reanudar sesión
+                    </button>
+                }
+
+                <button class="fl-button fl-secondary"
+                        disabled="@(reanudando || suspendiendo)"
                         @onclick="VolverAlMenu">
                     Volver al menú
                 </button>
@@ -77,13 +109,11 @@ else
     {
         <section class="fl-page">
             <div class="fl-card">
-
                 @if (MiSolicitudSuspension)
                 {
                     <p>Esperando la confirmación del otro jugador.</p>
-
-                    <button class="fl-button"
-                            disabled="@(suspendiendo || decidiendo)"
+                    <button class="fl-button fl-secondary"
+                            disabled="@(enviando || suspendiendo || reanudando || decidiendo)"
                             @onclick="() => SolicitarSuspensionAsync(false)">
                         Cancelar solicitud
                     </button>
@@ -91,30 +121,26 @@ else
                 else if (RivalSolicitoSuspension)
                 {
                     <h2>Solicitud de suspensión</h2>
-
                     <p>El otro jugador desea suspender la sesión.</p>
-
                     <button class="fl-button"
-                            disabled="@(suspendiendo || decidiendo)"
+                            disabled="@(enviando || suspendiendo || reanudando || decidiendo)"
                             @onclick="() => SolicitarSuspensionAsync(true)">
                         Aceptar
                     </button>
-
-                    <button class="fl-button"
-                            disabled="@(suspendiendo || decidiendo)"
+                    <button class="fl-button fl-secondary"
+                            disabled="@(enviando || suspendiendo || reanudando || decidiendo)"
                             @onclick="() => SolicitarSuspensionAsync(false)">
                         Rechazar
                     </button>
                 }
                 else
                 {
-                    <button class="fl-button"
-                            disabled="@(suspendiendo || decidiendo)"
+                    <button class="fl-button fl-secondary"
+                            disabled="@(enviando || suspendiendo || reanudando || decidiendo)"
                             @onclick="() => SolicitarSuspensionAsync(true)">
                         Suspender sesión
                     </button>
                 }
-
             </div>
         </section>
     }
@@ -143,7 +169,7 @@ else
         </section>
     }
 
-    @if (estado.Estado == EstadosPartida.Finalizada 
+    @if (estado.Estado == EstadosPartida.Finalizada
         && estado.EstadoSesion != EstadosSesion.Suspendida)
     {
         @if (sesion is not null)
@@ -152,7 +178,7 @@ else
                 Estado="estado"
                 Sesion="sesion"
                 MiPosicion="MiPosicion"
-                Ocupado="decidiendo"
+                Ocupado="@(decidiendo || suspendiendo || reanudando)"
                 Elegir="DecidirAsync" />
         }
         else
@@ -172,6 +198,7 @@ else
             @aviso
         </p>
     }
+
 }
 
 @code {
@@ -183,11 +210,15 @@ else
     private string? aviso;
 
     private bool enviando;
+    private bool suspendiendo;
+    private bool reanudando;
     private bool decidiendo;
     private bool saliendoAlMenu;
     private bool cerrada;
 
     private int? versionPorOcultar;
+    private int generacionResolucion;
+    private long secuenciaCarga;
     private Guid? partidaCargada;
     private Guid? redirigiendoA;
 
@@ -200,6 +231,26 @@ else
         estado?.Participantes.SingleOrDefault(
             p => p.Posicion == posicion)
             ?.NombreUsuario ?? "—";
+
+    private bool MiSolicitudSuspension =>
+        estado?.Participantes.Any(p =>
+            p.Posicion == MiPosicion && p.SuspensionConfirmada) == true;
+
+    private bool RivalSolicitoSuspension =>
+        estado?.Participantes.Any(p =>
+            p.Posicion != MiPosicion && p.SuspensionConfirmada) == true;
+
+    private bool MiSolicitudReanudacion =>
+        estado?.Participantes.Any(p =>
+            p.Posicion == MiPosicion && p.ReanudacionConfirmada) == true;
+
+    private bool RivalSolicitoReanudacion =>
+        estado?.Participantes.Any(p =>
+            p.Posicion != MiPosicion && p.ReanudacionConfirmada) == true;
+
+    private bool TableroBloqueado =>
+        enviando || suspendiendo || reanudando
+        || estado?.EstadoSesion != EstadosSesion.EnCurso;
 
     private bool Vigente(Guid id) =>
         !cerrada && IdPartida == id;
@@ -225,10 +276,14 @@ else
         aviso = null;
 
         enviando = false;
+        suspendiendo = false;
+        reanudando = false;
         decidiendo = false;
         saliendoAlMenu = false;
 
         versionPorOcultar = null;
+        generacionResolucion++;
+        secuenciaCarga++;
         redirigiendoA = null;
 
         if (Actual.Elegido)
@@ -291,11 +346,13 @@ else
 
         await InvokeAsync(async () =>
         {
+            long carga = ++secuenciaCarga;
+
             try
             {
                 var nuevo = await Api.ObtenerPartidaAsync(id);
 
-                if (!Vigente(id))
+                if (!Vigente(id) || carga != secuenciaCarga)
                     return;
 
                 Adoptar(nuevo);
@@ -357,36 +414,46 @@ else
 
         estado = nuevo;
 
-        if (nuevo.EstadoSesion == EstadosSesion.EnCurso
-            && nuevo.Memoria?.MsParaOcultar is int ms
+        if (nuevo.EstadoSesion != EstadosSesion.EnCurso
+            || nuevo.Memoria?.MsParaOcultar is null)
+        {
+            versionPorOcultar = null;
+            generacionResolucion++;
+            return;
+        }
+
+        if (nuevo.Memoria?.MsParaOcultar is int ms
             && versionPorOcultar != nuevo.Version)
         {
             versionPorOcultar = nuevo.Version;
+            int generacion = ++generacionResolucion;
 
             _ = OcultarCartasAsync(
                 nuevo.IdPartida,
                 nuevo.Version,
-                ms);
+                ms,
+                generacion);
         }
     }
 
     private async Task OcultarCartasAsync(
-        Guid id, int version, int espera)
+        Guid id, int version, int espera, int generacion)
     {
         while (true)
         {
             await Task.Delay(espera + 100);
 
-            if (!Vigente(id) 
+            if (!Vigente(id)
                 || estado?.Version != version
-                || estado?.EstadoSesion != EstadosSesion.EnCurso)
+                || estado?.EstadoSesion != EstadosSesion.EnCurso
+                || generacion != generacionResolucion)
                 return;
 
             try
             {
                 var nuevo = await Api.ResolverAsync(id);
 
-                if (!Vigente(id))
+                if (!Vigente(id) || generacion != generacionResolucion)
                     return;
 
                 Adoptar(nuevo);
@@ -454,46 +521,10 @@ else
         }
     }
 
-    private async Task SolicitarSuspensionAsync(bool aceptar)
-    {
-        if (estado is null || suspendiendo || decidiendo
-            || estado.EstadoSesion != EstadosSesion.EnCurso)
-            return;
-
-        Guid id = IdPartida;
-
-        suspendiendo = true;
-        aviso = null;
-
-        try
-        {
-            await Api.SolicitarSuspensionAsync(
-                estado.CodigoSesion,
-                aceptar);
-
-            if (Vigente(id))
-                await RecargarAsync();
-        }
-        catch (Exception ex)
-            when (ex is ApiException or HttpRequestException)
-        {
-            aviso = ex.Message;
-        }
-        finally
-        {
-            if (Vigente(id))
-                suspendiendo = false;
-        }
-    }
-
-    private void VolverAlMenu()
-    {
-        Nav.NavigateTo("/");
-    }
-
     private async Task DecidirAsync(string decision)
     {
-        if (estado is null || decidiendo
+        if (estado is null || decidiendo || suspendiendo || reanudando
+            || estado.EstadoSesion is not (EstadosSesion.EnCurso or EstadosSesion.Finalizada)
             || estado.Estado != EstadosPartida.Finalizada)
         {
             return;
@@ -550,6 +581,69 @@ else
         }
     }
 
+    private async Task SolicitarSuspensionAsync(bool aceptar)
+    {
+        if (estado is null || enviando || suspendiendo || decidiendo || reanudando
+            || estado.EstadoSesion != EstadosSesion.EnCurso)
+            return;
+
+        Guid id = IdPartida;
+        suspendiendo = true;
+        aviso = null;
+
+        try
+        {
+            await Api.SolicitarSuspensionAsync(estado.CodigoSesion, aceptar);
+
+            if (Vigente(id))
+                await RecargarAsync();
+        }
+        catch (Exception ex)
+            when (ex is ApiException or HttpRequestException)
+        {
+            aviso = ex.Message;
+        }
+        finally
+        {
+            if (Vigente(id))
+                suspendiendo = false;
+        }
+    }
+
+    private void VolverAlMenu() => Nav.NavigateTo("/");
+
+    private async Task ReanudarAsync(bool aceptar)
+    {
+        if (estado is null || reanudando || suspendiendo || decidiendo
+            || estado.EstadoSesion != EstadosSesion.Suspendida)
+            return;
+
+        Guid id = IdPartida;
+
+        reanudando = true;
+        aviso = null;
+
+        try
+        {
+            await Api.ReanudarSesionAsync(
+                estado.CodigoSesion,
+                aceptar);
+
+            if (Vigente(id))
+                await RecargarAsync();
+        }
+        catch (Exception ex)
+            when (ex is ApiException or HttpRequestException)
+        {
+            aviso = ex.Message;
+        }
+        finally
+        {
+            if (Vigente(id))
+                reanudando = false;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         cerrada = true;
@@ -562,20 +656,4 @@ else
 
         await Sync.DisposeAsync();
     }
-
-    private bool suspendiendo;
-
-    private bool MiSolicitudSuspension =>
-        estado?.Participantes.Any(p =>
-            p.Posicion == MiPosicion
-            && p.SuspensionConfirmada) == true;
-
-    private bool RivalSolicitoSuspension =>
-        estado?.Participantes.Any(p =>
-            p.Posicion != MiPosicion
-            && p.SuspensionConfirmada) == true;
-
-    private bool TableroBloqueado =>
-        enviando || suspendiendo
-        || estado?.EstadoSesion != EstadosSesion.EnCurso;
 }

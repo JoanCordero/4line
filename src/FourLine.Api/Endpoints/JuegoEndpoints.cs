@@ -41,10 +41,17 @@ public static class JuegoEndpoints
 
         api.MapGet("/sesiones/{codigo}", async (
             string codigo,
+            HttpContext http,
             SesionService sesiones,
             CancellationToken ct) =>
         {
-            return Results.Ok(await sesiones.ObtenerAsync(codigo, ct));
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.ObtenerParaJugadorAsync(
+                codigo, idJugador, ct);
+
+            return Results.Ok(sesion);
         });
 
         // HU-06
@@ -221,7 +228,55 @@ public static class JuegoEndpoints
             return Results.Ok(sesion);
         });
 
-        // HU-12: suspensión de sesiones por mutuo acuerdo.
+        // HU-13: sesiones no finalizadas del jugador.
+        api.MapGet("/sesiones/mias", async (
+            HttpContext http,
+            SesionService sesiones,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var resultado = await sesiones
+                .ListarNoFinalizadasAsync(idJugador, ct);
+
+            return Results.Ok(resultado);
+        });
+
+        // HU-13: reanudacion bilateral.
+        api.MapPost("/sesiones/{codigo}/reanudar", async (
+            string codigo,
+            ReanudacionRequest solicitud,
+            HttpContext http,
+            SesionService sesiones,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.ReanudarAsync(
+                codigo,
+                idJugador,
+                solicitud.Aceptar,
+                ct);
+
+            await AnunciarSesionAsync(hub, sesion);
+
+            if (sesion.IdPartidaActual is Guid idPartida)
+            {
+                await hub.Clients
+                    .Group(JuegoHub.GrupoPartida(idPartida))
+                    .SendAsync(
+                        SincronizacionHub.EventoSesionActualizada,
+                        sesion.Codigo);
+            }
+
+            return Results.Ok(sesion);
+        });
+
+
+        // HU-12: suspension de sesiones por mutuo acuerdo.
         api.MapPost("/sesiones/{codigo}/suspension", async (
             string codigo,
             SuspensionRequest solicitud,
