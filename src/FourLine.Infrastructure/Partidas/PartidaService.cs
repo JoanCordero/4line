@@ -191,8 +191,15 @@ public sealed class PartidaService
         Aplicar(partida, estado, jugada, ahora);
 
         if (jugada.Finalizada)
-            RegistrarFin(partida, jugada.Ganador, participante, rival, ahora);
-
+        {
+            await RegistrarFinAsync(
+                partida,
+                jugada.Ganador,
+                participante,
+                rival,
+                ahora,
+                ct);
+        }
         await db.SaveChangesAsync(ct);
         await transaccion.CommitAsync(ct);
 
@@ -270,18 +277,27 @@ public sealed class PartidaService
         }
     }
 
-    private void RegistrarFin(
+    private async Task RegistrarFinAsync(
         Partidum partida,
         int? ganador,
         Participante jugador,
         Participante rival,
-        DateTime ahora)
+        DateTime ahora,
+        CancellationToken ct)
     {
         partida.Estado = EstadosPartida.Finalizada;
         partida.FechaFin = ahora;
 
-        // Sprint 1: una sola partida por sesion.
-        partida.IdSesionNavigation.Estado = EstadosSesion.Finalizada;
+         bool hayPartidasPendientes = await db.Partida.AnyAsync(
+            p => p.IdSesion == partida.IdSesion
+                && p.Estado == EstadosPartida.Pendiente,
+            ct);
+
+        if (!hayPartidasPendientes)
+        {
+            partida.IdSesionNavigation.Estado =
+                EstadosSesion.Finalizada;
+        }
 
         string resultadoJugador = Resultado(jugador.Posicion, ganador);
         string resultadoRival = Resultado(rival.Posicion, ganador);
@@ -384,6 +400,46 @@ public sealed class PartidaService
 
         string juego = partida.IdJuegoNavigation.Tipo;
 
+        var plan = await db.Partida
+            .AsNoTracking()
+            .Where(p => p.IdSesion == partida.IdSesion)
+            .OrderBy(p => p.NumeroPartida)
+            .Select(p => new
+            {
+                p.IdPartida,
+                p.Estado
+            })
+            .ToListAsync(ct);
+
+        var partidaActual = plan.LastOrDefault(
+            p => p.Estado == EstadosPartida.EnCurso
+                || p.Estado == EstadosPartida.Finalizada);
+
+        var resultadosSesion = await db.Resultados
+            .AsNoTracking()
+            .Where(r => r.IdSesion == partida.IdSesion)
+            .Select(r => new
+        {
+            r.IdParticipante,
+            r.Resultado1
+        })
+        .ToListAsync(ct);
+
+        var marcador = participantes
+        .OrderBy(p => p.Posicion)
+        .Select(p => new MarcadorJugadorDto(
+            p.Posicion,
+            resultadosSesion.Count(r =>
+                r.IdParticipante == p.IdParticipante
+                && r.Resultado1 == "VICTORIA"),
+            resultadosSesion.Count(r =>
+                r.IdParticipante == p.IdParticipante
+                && r.Resultado1 == "DERROTA"),
+            resultadosSesion.Count(r =>
+                r.IdParticipante == p.IdParticipante
+                && r.Resultado1 == "EMPATE")))
+        .ToList();
+
         var publico = new EstadoPartidaDto(
             partida.IdPartida,
             partida.IdSesion,
@@ -396,7 +452,13 @@ public sealed class PartidaService
             false,
             participantes.OrderBy(p => p.Posicion).Select(p => SesionService.ADto(p)).ToList(),
             ultima,
-            juego);
+            juego,
+            CodigoSesion: partida.IdSesionNavigation.CodSesion,
+            CantidadPartidas: plan.Count,
+            PartidasPendientes: plan.Count(
+                p => p.Estado == EstadosPartida.Pendiente),
+            IdPartidaActual: partidaActual?.IdPartida,
+            Marcador: marcador);
 
         return motores.Obtener(juego).Publicar(publico, estado.Tablero, Ahora);
     }

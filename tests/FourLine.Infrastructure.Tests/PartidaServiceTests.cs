@@ -238,4 +238,118 @@ public class PartidaServiceTests
         Assert.Equal(deJoan.Tablero, deJimena.Tablero);
         Assert.Equal(2, deJoan.Tablero[4][3]);
     }
+
+    [Fact]
+public async Task Jugar_ConPartidasPendientes_NoFinalizaSesion()
+{
+    var sesiones = new SesionService(
+        new FourLineDbContext(opciones));
+
+    var sesion = await sesiones.CrearAsync(Joan);
+
+    await sesiones.UnirseAsync(sesion.Codigo, Jimena);
+
+    await sesiones.CambiarPlanAsync(
+        sesion.Codigo,
+        Joan,
+        new PlanRequest([
+            new BloquePlanDto(TiposJuego.CuatroEnLinea, 1),
+            new BloquePlanDto(TiposJuego.Memoria, 1)
+        ]));
+
+    await sesiones.ConfirmarAsync(sesion.Codigo, Joan);
+
+    sesion = await sesiones.ConfirmarAsync(
+        sesion.Codigo, Jimena);
+
+    var partida = sesion.IdPartidaActual!.Value;
+
+    int[] columnas = [1, 2, 1, 2, 1, 2, 1];
+
+    for (int i = 0; i < columnas.Length; i++)
+    {
+        var jugador = i % 2 == 0 ? Joan : Jimena;
+
+        var respuesta = await Jugar(
+            partida, jugador, columnas[i], i);
+
+        Assert.Equal(
+            ResultadoJugada.Aplicada,
+            respuesta.Resultado);
+    }
+
+    using var db = new FourLineDbContext(opciones);
+
+    Assert.Equal(
+        EstadosSesion.EnCurso,
+        (await db.Sesions.SingleAsync()).Estado);
+
+    Assert.Equal(1, await db.Partida.CountAsync(
+        p => p.Estado == EstadosPartida.Finalizada));
+
+    Assert.Equal(1, await db.Partida.CountAsync(
+        p => p.Estado == EstadosPartida.Pendiente));
+    }
+
+    [Fact]
+public async Task ContinuarPartida_IniciaSiguienteJuego()
+{
+    var sesiones = new SesionService(
+        new FourLineDbContext(opciones));
+
+    var sesion = await sesiones.CrearAsync(Joan);
+
+    await sesiones.UnirseAsync(sesion.Codigo, Jimena);
+
+    await sesiones.CambiarPlanAsync(
+        sesion.Codigo,
+        Joan,
+        new PlanRequest([
+            new BloquePlanDto(TiposJuego.CuatroEnLinea, 1),
+            new BloquePlanDto(TiposJuego.Memoria, 1)
+        ]));
+
+    await sesiones.ConfirmarAsync(sesion.Codigo, Joan);
+
+    sesion = await sesiones.ConfirmarAsync(
+        sesion.Codigo, Jimena);
+
+    var primeraPartida = sesion.IdPartidaActual!.Value;
+
+    int[] columnas = [1, 2, 1, 2, 1, 2, 1];
+
+    for (int i = 0; i < columnas.Length; i++)
+    {
+        var jugador = i % 2 == 0 ? Joan : Jimena;
+
+        var respuesta = await Jugar(
+            primeraPartida, jugador, columnas[i], i);
+
+        Assert.Equal(
+            ResultadoJugada.Aplicada,
+            respuesta.Resultado);
+    }
+
+    var servicioContinuidad = new SesionService(
+        new FourLineDbContext(opciones));
+
+    var actualizada = await servicioContinuidad
+        .ContinuarPartidaAsync(
+            sesion.Codigo, Joan, primeraPartida);
+
+    Assert.Equal(
+        EstadosSesion.EnCurso, actualizada.Estado);
+
+    Assert.NotEqual(
+        primeraPartida, actualizada.IdPartidaActual);
+
+    var estado = await Servicio().ObtenerEstadoAsync(
+        actualizada.IdPartidaActual!.Value, Jimena);
+
+    Assert.Equal(2, estado.NumeroPartida);
+    Assert.Equal(TiposJuego.Memoria, estado.Juego);
+    Assert.Equal(2, estado.TurnoPosicion);
+    Assert.Equal(0, estado.Version);
+    Assert.NotNull(estado.Memoria);
+}
 }

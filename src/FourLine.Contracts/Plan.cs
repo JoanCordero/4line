@@ -13,4 +13,11 @@ public sealed record BloquePlanDto(
 public sealed record PlanRequest(IReadOnlyList<BloquePlanDto> Bloques);
 
 /// <summary>Partida del plan, ya numerada.</summary>
-public sealed record PartidaPlanDto(Guid IdPartida, int Numero, string Juego, string Estado);
+public sealed record PartidaPlanDto(
+    Guid IdPartida,
+    int Numero,
+    string Juego,
+    string Estado,
+    string? DecisionPosicion1 = null,
+    string? DecisionPosicion2 = null,
+    Guid? IdPartidaOrigen = null);
