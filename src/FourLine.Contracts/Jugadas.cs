@@ -20,8 +20,18 @@ public sealed record EstadoPartidaDto(
     IReadOnlyList<ParticipanteDto> Participantes,
     UltimaJugadaDto? UltimaJugada,
     string Juego = TiposJuego.CuatroEnLinea,
-    EstadoMemoriaDto? Memoria = null);
-
+    EstadoMemoriaDto? Memoria = null,
+    string CodigoSesion = "",
+    int CantidadPartidas = 1,
+    int PartidasPendientes = 0,
+    Guid? IdPartidaActual = null,
+    IReadOnlyList<MarcadorJugadorDto>? Marcador = null);
+    
+public sealed record MarcadorJugadorDto(
+    int Posicion,
+    int Victorias,
+    int Derrotas,
+    int Empates);
 public sealed record UltimaJugadaDto(int NumeroJugada, int Posicion, int Columna, int Fila);
 
 /// <summary>

@@ -1,0 +1,113 @@
+@using FourLine.Contracts
+@namespace FourLine.UI.Components
+
+<section class="fl-page">
+    <div class="fl-card fl-center">
+        <h2>Partida finalizada</h2>
+
+        <p class="fl-muted">
+            Partida @Estado.NumeroPartida de @Sesion.CantidadPartidas
+        </p>
+
+        <p>¿Qué deseas hacer ahora?</p>
+
+        @if (HayPendientes)
+        {
+            <button class="fl-button"
+                    disabled="@Ocupado"
+                    @onclick="Siguiente">
+                Siguiente partida
+            </button>
+        }
+
+        <button class="fl-button fl-secondary"
+                disabled="@(!PuedeRevancha || Ocupado)"
+                @onclick="Revancha">
+            Jugar de nuevo
+        </button>
+
+        <button class="fl-button fl-secondary"
+                disabled="@Ocupado"
+                @onclick="Menu">
+            Volver al menú
+        </button>
+
+        @if (Rechazada)
+        {
+            <p class="fl-muted" role="status">
+                La revancha no está disponible.
+                Elegí otra opción.
+            </p>
+        }
+        else if (MiDecision == DecisionesFinPartida.Revancha)
+        {
+            <p class="fl-muted" role="status">
+                Esperando confirmación del otro jugador...
+            </p>
+        }
+        else if (DecisionRival == DecisionesFinPartida.Revancha)
+        {
+            <p class="fl-muted" role="status">
+                Tu contrincante quiere jugar de nuevo.
+            </p>
+        }
+        else if (Sesion.CantidadPartidas >= 20)
+        {
+            <p class="fl-muted">
+                Se alcanzó el límite de partidas.
+            </p>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public EstadoPartidaDto Estado { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SesionDto Sesion { get; set; } = null!;
+
+    [Parameter]
+    public int MiPosicion { get; set; }
+
+    [Parameter]
+    public bool Ocupado { get; set; }
+
+    [Parameter]
+    public EventCallback<string> Elegir { get; set; }
+
+    private PartidaPlanDto? Partida =>
+        Sesion.Plan?.SingleOrDefault(
+            p => p.IdPartida == Estado.IdPartida);
+
+    private string? MiDecision => MiPosicion == 1
+        ? Partida?.DecisionPosicion1
+        : Partida?.DecisionPosicion2;
+
+    private string? DecisionRival => MiPosicion == 1
+        ? Partida?.DecisionPosicion2
+        : Partida?.DecisionPosicion1;
+
+    private bool HayPendientes =>
+        Sesion.Plan?.Any(
+            p => p.Estado == EstadosPartida.Pendiente) == true;
+
+    private bool Rechazada =>
+        DecisionRival is DecisionesFinPartida.Menu
+            or DecisionesFinPartida.Siguiente
+        || MiDecision == DecisionesFinPartida.Menu;
+
+    private bool PuedeRevancha =>
+        !Rechazada
+        && MiDecision != DecisionesFinPartida.Revancha
+        && Sesion.CantidadPartidas < 20;
+
+    private Task Siguiente() =>
+        Elegir.InvokeAsync(DecisionesFinPartida.Siguiente);
+
+    private Task Revancha() =>
+        Elegir.InvokeAsync(DecisionesFinPartida.Revancha);
+
+    private Task Menu() =>
+        Elegir.InvokeAsync(DecisionesFinPartida.Menu);
+}

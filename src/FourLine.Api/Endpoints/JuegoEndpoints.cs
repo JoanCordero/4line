@@ -96,6 +96,36 @@ public static class JuegoEndpoints
             return Results.Ok(sesion);
         });
 
+        // HU-11: continuar con la siguiente partida.
+        api.MapPost("/sesiones/{codigo}/continuar/{idPartidaTerminada:guid}", async (
+            string codigo,
+            Guid idPartidaTerminada,
+            HttpContext http,
+            SesionService sesiones,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.ContinuarPartidaAsync(
+                codigo,
+                idJugador,
+                idPartidaTerminada,
+                ct);
+
+            await AnunciarSesionAsync(hub, sesion);
+
+            // Notificar a ambos jugadores de la partida anterior.
+            await hub.Clients
+                .Group(JuegoHub.GrupoPartida(idPartidaTerminada))
+                .SendAsync(
+                    SincronizacionHub.EventoSesionActualizada,
+                    sesion.Codigo);
+
+            return Results.Ok(sesion);
+        });
+
         // HU-04
         api.MapGet("/partidas/{idPartida:guid}", async (
             Guid idPartida,
@@ -156,6 +186,39 @@ public static class JuegoEndpoints
                 await AnunciarPartidaAsync(hub, estado);
 
             return Results.Ok(estado);
+        });
+
+        // HU-11: decisiones al finalizar una partida.
+        api.MapPost(
+            "/sesiones/{codigo}/decidir/{idPartidaTerminada:guid}",
+            async (
+                string codigo,
+                Guid idPartidaTerminada,
+                DecisionFinPartidaRequest solicitud,
+                HttpContext http,
+                SesionService sesiones,
+                IHubContext<JuegoHub> hub,
+                CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.DecidirFinPartidaAsync(
+                codigo,
+                idJugador,
+                idPartidaTerminada,
+                solicitud.Decision,
+                ct);
+
+            await AnunciarSesionAsync(hub, sesion);
+
+            await hub.Clients
+                .Group(JuegoHub.GrupoPartida(idPartidaTerminada))
+                .SendAsync(
+                    SincronizacionHub.EventoSesionActualizada,
+                    sesion.Codigo);
+
+            return Results.Ok(sesion);
         });
 
         return app;

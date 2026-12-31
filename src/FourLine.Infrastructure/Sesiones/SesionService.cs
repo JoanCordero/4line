@@ -314,6 +314,187 @@ public sealed class SesionService
         return await ObtenerAsync(sesion.CodSesion, ct);
     }
 
+    public Task<SesionDto> ContinuarPartidaAsync(
+        string codigo,
+        Guid idJugador,
+        Guid idPartidaTerminada,
+        CancellationToken ct = default)
+    {
+        return DecidirFinPartidaAsync(
+            codigo,
+            idJugador,
+            idPartidaTerminada,
+            DecisionesFinPartida.Siguiente,
+            ct);
+    }
+
+    public async Task<SesionDto> DecidirFinPartidaAsync(
+        string codigo,
+        Guid idJugador,
+        Guid idPartidaTerminada,
+        string decision,
+        CancellationToken ct = default)
+{
+    if (decision is not (
+        DecisionesFinPartida.Revancha
+        or DecisionesFinPartida.Menu
+        or DecisionesFinPartida.Siguiente))
+    {
+        throw new ReglaNegocioException(
+            TipoError.Invalido,
+            "decision_invalida",
+            "La decision seleccionada no es valida.");
+    }
+
+    await using var transaccion =
+        await db.Database.BeginTransactionAsync(ct);
+
+    var sesion = await CargarParaActualizarAsync(codigo, ct);
+
+    var participante = sesion.Participantes
+        .SingleOrDefault(p => p.IdJugador == idJugador)
+        ?? throw new ReglaNegocioException(
+            TipoError.Prohibido,
+            "no_participante",
+            "El jugador no pertenece a esta sesion.");
+
+    if (sesion.Estado is not (
+        EstadosSesion.EnCurso or EstadosSesion.Finalizada))
+    {
+        throw new ReglaNegocioException(
+            TipoError.Conflicto,
+            "sesion_no_disponible",
+            "La sesion no admite esta operacion.");
+    }
+
+    var terminada = sesion.Partida.SingleOrDefault(
+        p => p.IdPartida == idPartidaTerminada
+             && p.Estado == EstadosPartida.Finalizada);
+
+    if (terminada is null)
+    {
+        throw new ReglaNegocioException(
+            TipoError.Conflicto,
+            "partida_no_finalizada",
+            "La partida debe estar finalizada.");
+    }
+
+    var actual = sesion.Partida
+        .Where(p => p.Estado is
+            EstadosPartida.EnCurso or EstadosPartida.Finalizada)
+        .OrderByDescending(p => p.NumeroPartida)
+        .FirstOrDefault();
+
+    // Una solicitud repetida no debe iniciar otra partida.
+    if (actual?.IdPartida != terminada.IdPartida)
+        return ADto(sesion);
+
+    string? decisionRival = participante.Posicion == 1
+        ? terminada.DecisionPosicion2
+        : terminada.DecisionPosicion1;
+
+    string? decisionPropia = participante.Posicion == 1
+        ? terminada.DecisionPosicion1
+        : terminada.DecisionPosicion2;
+
+    if (decision == DecisionesFinPartida.Revancha)
+    {
+        if (decisionRival == DecisionesFinPartida.Menu
+            || decisionRival == DecisionesFinPartida.Siguiente
+            || decisionPropia == DecisionesFinPartida.Menu)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "revancha_rechazada",
+                "Elige continuar o volver al menu.");
+        }
+
+        if (sesion.Partida.Count >= MaximoPartidas)
+            throw DemasiadasPartidas();
+    }
+
+    if (participante.Posicion == 1)
+        terminada.DecisionPosicion1 = decision;
+    else
+        terminada.DecisionPosicion2 = decision;
+
+    // Opción 1: siguiente partida.
+    if (decision == DecisionesFinPartida.Siguiente)
+    {
+        var siguiente = sesion.Partida
+            .Where(p => p.Estado == EstadosPartida.Pendiente
+                        && p.NumeroPartida > terminada.NumeroPartida)
+            .OrderBy(p => p.NumeroPartida)
+            .FirstOrDefault();
+
+        if (siguiente is null)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "sin_partidas_pendientes",
+                "No quedan partidas pendientes.");
+        }
+
+        IniciarPartida(sesion, siguiente);
+        sesion.Estado = EstadosSesion.EnCurso;
+    }
+
+    // Opción 2: ambos aceptaron jugar de nuevo.
+    else if (
+        terminada.DecisionPosicion1 == DecisionesFinPartida.Revancha
+        && terminada.DecisionPosicion2 == DecisionesFinPartida.Revancha)
+    {
+        await CrearRevanchaAsync(sesion, terminada, ct);
+    }
+
+    // Opción 3: volver al menú.
+    // Solo se registra la decisión. No se borra la sesión.
+
+    await db.SaveChangesAsync(ct);
+    await transaccion.CommitAsync(ct);
+
+    return await ObtenerAsync(sesion.CodSesion, ct);
+}
+
+    private async Task CrearRevanchaAsync(
+        Sesion sesion,
+        Partidum terminada,
+        CancellationToken ct)
+{
+    var pendientes = sesion.Partida
+        .Where(p => p.Estado == EstadosPartida.Pendiente
+                    && p.NumeroPartida > terminada.NumeroPartida)
+        .OrderByDescending(p => p.NumeroPartida)
+        .ToList();
+
+    // Desplazar las partidas pendientes en orden descendente.
+    foreach (var pendiente in pendientes)
+    {
+        pendiente.NumeroPartida++;
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    var revancha = new Partidum
+    {
+        IdPartida = Guid.NewGuid(),
+        IdSesion = sesion.IdSesion,
+        IdSesionNavigation = sesion,
+        IdJuego = terminada.IdJuego,
+        IdJuegoNavigation = terminada.IdJuegoNavigation,
+        IdPartidaOrigen = terminada.IdPartida,
+        NumeroPartida = terminada.NumeroPartida + 1,
+        Estado = EstadosPartida.Pendiente,
+        Configuracion = terminada.Configuracion
+    };
+
+    db.Partida.Add(revancha);
+
+    IniciarPartida(sesion, revancha);
+
+    sesion.Estado = EstadosSesion.EnCurso;
+}
+
     private void ValidarPlan(PlanRequest plan)
     {
         if (plan.Bloques is not { Count: > 0 })
@@ -402,8 +583,13 @@ public sealed class SesionService
         partida.FechaInicio = inicio;
 
         // Empieza el creador (plaza 1). La alternancia del primer turno entre
-        // partidas se agrega con HU-11.
-        var primero = sesion.Participantes.Single(p => p.Posicion == 1);
+        // HU-11: alternar el turno inicial entre partidas.
+        int posicionInicial = partida.NumeroPartida % 2 == 1
+            ? 1
+            : 2;
+
+        var primero = sesion.Participantes.Single(
+            p => p.Posicion == posicionInicial);
 
         db.EstadoPartida.Add(new EstadoPartidum
         {
@@ -462,7 +648,7 @@ public sealed class SesionService
 
         var plan = sesion.Partida
             .OrderBy(p => p.NumeroPartida)
-            .Select(p => new PartidaPlanDto(p.IdPartida, p.NumeroPartida, p.IdJuegoNavigation.Tipo, p.Estado))
+            .Select(p => new PartidaPlanDto(p.IdPartida, p.NumeroPartida, p.IdJuegoNavigation.Tipo, p.Estado, p.DecisionPosicion1, p.DecisionPosicion2, p.IdPartidaOrigen))
             .ToList();
 
         var tipos = plan.Select(p => p.Juego)

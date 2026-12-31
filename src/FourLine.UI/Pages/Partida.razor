@@ -7,16 +7,23 @@
 @inject ApiCliente Api
 @inject JugadorActual Actual
 @inject SincronizacionCliente Sync
+@inject NavigationManager Nav
 
 <PageTitle>4LINE · Partida</PageTitle>
 
 @if (!Actual.Elegido)
 {
-    <section class="fl-page"><SelectorJugador /></section>
+    <section class="fl-page">
+        <SelectorJugador />
+    </section>
 }
 else if (estado is null)
 {
-    <section class="fl-page"><p class="fl-muted">@(aviso ?? "Cargando partida...")</p></section>
+    <section class="fl-page">
+        <p class="fl-muted">
+            @(aviso ?? "Cargando partida...")
+        </p>
+    </section>
 }
 else
 {
@@ -32,7 +39,7 @@ else
             IsDraw="estado.Empate"
             Connected="Sync.Conectado"
             GameNumber="estado.NumeroPartida"
-            TotalGames="1"
+            TotalGames="estado.CantidadPartidas"
             CardSelected="SeleccionarCartaAsync" />
     }
     else
@@ -47,13 +54,61 @@ else
             IsDraw="estado.Empate"
             Connected="Sync.Conectado"
             GameNumber="estado.NumeroPartida"
-            TotalGames="1"
+            TotalGames="estado.CantidadPartidas"
             ColumnSelected="JugarAsync" />
+    }
+
+    @if (estado.Marcador is { Count: > 0 })
+    {
+        <section class="fl-page">
+            <div class="fl-card">
+                <h2>Marcador de la sesión</h2>
+
+                <ul class="fl-list">
+                    @foreach (var jugador in estado.Marcador)
+                    {
+                        <li>
+                            <strong>@Nombre(jugador.Posicion)</strong>
+
+                            <span>
+                                V: @jugador.Victorias |
+                                D: @jugador.Derrotas |
+                                E: @jugador.Empates
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </section>
+    }
+
+    @if (estado.Estado == EstadosPartida.Finalizada)
+    {
+        @if (sesion is not null)
+        {
+            <AccionesFinPartida
+                Estado="estado"
+                Sesion="sesion"
+                MiPosicion="MiPosicion"
+                Ocupado="decidiendo"
+                Elegir="DecidirAsync" />
+        }
+        else
+        {
+            <section class="fl-page">
+                <button class="fl-button"
+                        @onclick="RecargarAsync">
+                    Actualizar opciones
+                </button>
+            </section>
+        }
     }
 
     @if (aviso is not null)
     {
-        <p class="fl-center fl-muted" role="status">@aviso</p>
+        <p class="fl-center fl-muted" role="status">
+            @aviso
+        </p>
     }
 }
 
@@ -62,121 +117,245 @@ else
     public Guid IdPartida { get; set; }
 
     private EstadoPartidaDto? estado;
+    private SesionDto? sesion;
     private string? aviso;
+
     private bool enviando;
+    private bool decidiendo;
+    private bool saliendoAlMenu;
     private bool cerrada;
+
     private int? versionPorOcultar;
+    private Guid? partidaCargada;
+    private Guid? redirigiendoA;
 
     private int MiPosicion =>
-        estado?.Participantes.SingleOrDefault(p => p.IdJugador == Actual.Jugador?.IdJugador)?.Posicion ?? 0;
+        estado?.Participantes.SingleOrDefault(
+            p => p.IdJugador == Actual.Jugador?.IdJugador)
+            ?.Posicion ?? 0;
 
     private string Nombre(int posicion) =>
-        estado?.Participantes.SingleOrDefault(p => p.Posicion == posicion)?.NombreUsuario ?? "—";
+        estado?.Participantes.SingleOrDefault(
+            p => p.Posicion == posicion)
+            ?.NombreUsuario ?? "—";
 
-    protected override async Task OnInitializedAsync()
+    private bool Vigente(Guid id) =>
+        !cerrada && IdPartida == id;
+
+    protected override void OnInitialized()
     {
         Actual.Cambio += AlElegirJugador;
+
         Sync.PartidaActualizada += AlAnunciarCambioAsync;
+        Sync.SesionActualizada += AlCambiarSesionAsync;
         Sync.ConexionCambio += RecargarAsync;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (partidaCargada == IdPartida)
+            return;
+
+        partidaCargada = IdPartida;
+
+        estado = null;
+        sesion = null;
+        aviso = null;
+
+        enviando = false;
+        decidiendo = false;
+        saliendoAlMenu = false;
+
+        versionPorOcultar = null;
+        redirigiendoA = null;
 
         if (Actual.Elegido)
             await IniciarAsync();
     }
 
-    private void AlElegirJugador() => InvokeAsync(IniciarAsync);
+    private void AlElegirJugador() =>
+        InvokeAsync(IniciarAsync);
 
     private async Task IniciarAsync()
     {
+        Guid id = IdPartida;
+
         await RecargarAsync();
+
+        if (!Vigente(id) || redirigiendoA is not null)
+            return;
 
         try
         {
-            await Sync.SeguirPartidaAsync(IdPartida);
+            await Sync.SeguirPartidaAsync(id);
+
+            // Recuperar cambios ocurridos durante la conexión.
+            if (Vigente(id))
+                await RecargarAsync();
         }
         catch (Exception ex)
         {
             aviso = $"Sin conexión en tiempo real: {ex.Message}";
         }
 
-        StateHasChanged();
+        if (Vigente(id))
+            StateHasChanged();
     }
 
-    // SignalR solo avisa; el estado confirmado se pide por HTTP (CA-04.4).
-    private async Task AlAnunciarCambioAsync(Guid idPartida, int version)
+    private async Task AlAnunciarCambioAsync(
+        Guid idPartida, int version)
     {
-        if (idPartida == IdPartida && (estado is null || version > estado.Version))
+        if (idPartida == IdPartida
+            && (estado is null || version > estado.Version))
+        {
             await RecargarAsync();
+        }
+    }
+
+    private Task AlCambiarSesionAsync(string codigo)
+    {
+        if (estado?.CodigoSesion == codigo)
+            return RecargarAsync();
+
+        return Task.CompletedTask;
     }
 
     private async Task RecargarAsync()
     {
+        Guid id = IdPartida;
+
+        if (cerrada || !Actual.Elegido)
+            return;
+
         await InvokeAsync(async () =>
         {
             try
             {
-                var nuevo = await Api.ObtenerPartidaAsync(IdPartida);
+                var nuevo = await Api.ObtenerPartidaAsync(id);
+
+                if (!Vigente(id))
+                    return;
 
                 Adoptar(nuevo);
+
+                if (estado?.Estado == EstadosPartida.Finalizada)
+                    await ActualizarSesionAsync(id);
             }
-            catch (Exception ex) when (ex is ApiException or HttpRequestException)
+            catch (Exception ex)
+                when (ex is ApiException or HttpRequestException)
             {
                 aviso = ex.Message;
             }
 
-            StateHasChanged();
+            if (Vigente(id))
+                StateHasChanged();
         });
+    }
+
+    private async Task ActualizarSesionAsync(Guid id)
+    {
+        if (!Vigente(id) || estado is null)
+            return;
+
+        var actualizada = await Api.ObtenerSesionAsync(
+            estado.CodigoSesion);
+
+        if (!Vigente(id))
+            return;
+
+        sesion = actualizada;
+
+        NavegarSiCambio(actualizada);
+    }
+
+    private void NavegarSiCambio(SesionDto actualizada)
+    {
+        if (saliendoAlMenu || cerrada)
+            return;
+
+        if (actualizada.IdPartidaActual is Guid siguiente
+            && siguiente != IdPartida
+            && redirigiendoA != siguiente)
+        {
+            redirigiendoA = siguiente;
+
+            Nav.NavigateTo($"partida/{siguiente}");
+        }
     }
 
     private void Adoptar(EstadoPartidaDto? nuevo)
     {
-        if (nuevo is null || (estado is not null && nuevo.Version < estado.Version))
+        if (nuevo is null
+            || nuevo.IdPartida != IdPartida
+            || (estado is not null
+                && nuevo.Version < estado.Version))
+        {
             return;
+        }
 
         estado = nuevo;
 
-        if (nuevo.Memoria?.MsParaOcultar is int ms && versionPorOcultar != nuevo.Version)
+        if (nuevo.Memoria?.MsParaOcultar is int ms
+            && versionPorOcultar != nuevo.Version)
         {
             versionPorOcultar = nuevo.Version;
-            _ = OcultarCartasAsync(nuevo.Version, ms);
+
+            _ = OcultarCartasAsync(
+                nuevo.IdPartida,
+                nuevo.Version,
+                ms);
         }
     }
 
-    // CA-08.2: al cumplirse el tiempo se le pide al servidor ocultar las
-    // cartas. Los dos clientes lo piden; el servidor lo aplica una sola vez.
-    private async Task OcultarCartasAsync(int version, int espera)
+    private async Task OcultarCartasAsync(
+        Guid id, int version, int espera)
     {
         while (true)
         {
             await Task.Delay(espera + 100);
 
-            if (cerrada || estado?.Version != version)
+            if (!Vigente(id) || estado?.Version != version)
                 return;
 
             try
             {
-                var nuevo = await Api.ResolverAsync(IdPartida);
+                var nuevo = await Api.ResolverAsync(id);
+
+                if (!Vigente(id))
+                    return;
+
                 Adoptar(nuevo);
-                espera = Math.Max(nuevo.Memoria?.MsParaOcultar ?? 0, 1000);
+
+                espera = Math.Max(
+                    nuevo.Memoria?.MsParaOcultar ?? 0,
+                    1000);
             }
-            catch (Exception ex) when (ex is ApiException or HttpRequestException)
+            catch (Exception ex)
+                when (ex is ApiException or HttpRequestException)
             {
                 espera = 2000;
             }
 
-            StateHasChanged();
+            if (Vigente(id))
+                await InvokeAsync(StateHasChanged);
         }
     }
 
     private Task JugarAsync(int columna) =>
-        EnviarAsync(version => Api.JugarAsync(IdPartida, columna, version));
+        EnviarAsync(version =>
+            Api.JugarAsync(IdPartida, columna, version));
 
     private Task SeleccionarCartaAsync(int carta) =>
-        EnviarAsync(version => Api.SeleccionarCartaAsync(IdPartida, carta, version));
+        EnviarAsync(version =>
+            Api.SeleccionarCartaAsync(IdPartida, carta, version));
 
-    private async Task EnviarAsync(Func<int, Task<JugadaResponse>> enviar)
+    private async Task EnviarAsync(
+        Func<int, Task<JugadaResponse>> enviar)
     {
         if (estado is null || enviando)
             return;
+
+        Guid id = IdPartida;
 
         enviando = true;
         aviso = null;
@@ -185,30 +364,100 @@ else
         {
             var respuesta = await enviar(estado.Version);
 
-            // El cliente no impone el resultado: siempre adopta el estado
-            // confirmado que devuelve el servidor (CA-04.2 y CA-04.3).
+            if (!Vigente(id))
+                return;
+
             Adoptar(respuesta.Estado);
 
             if (respuesta.Resultado != ResultadoJugada.Aplicada)
                 aviso = respuesta.Mensaje;
+
+            if (estado?.Estado == EstadosPartida.Finalizada)
+                await ActualizarSesionAsync(id);
         }
-        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        catch (Exception ex)
+            when (ex is ApiException or HttpRequestException)
         {
             aviso = ex.Message;
+
             await RecargarAsync();
         }
         finally
         {
-            enviando = false;
+            if (Vigente(id))
+                enviando = false;
+        }
+    }
+
+    private async Task DecidirAsync(string decision)
+    {
+        if (estado is null || decidiendo
+            || estado.Estado != EstadosPartida.Finalizada)
+        {
+            return;
+        }
+
+        Guid id = IdPartida;
+
+        decidiendo = true;
+        aviso = null;
+
+        saliendoAlMenu =
+            decision == DecisionesFinPartida.Menu;
+
+        try
+        {
+            var actualizada =
+                await Api.DecidirFinPartidaAsync(
+                    estado.CodigoSesion,
+                    id,
+                    decision);
+
+            if (!Vigente(id))
+                return;
+
+            sesion = actualizada;
+
+            if (saliendoAlMenu)
+            {
+                Nav.NavigateTo("/");
+                return;
+            }
+
+            NavegarSiCambio(actualizada);
+
+            if (Vigente(id) && redirigiendoA is null)
+                await ActualizarSesionAsync(id);
+        }
+        catch (Exception ex)
+            when (ex is ApiException or HttpRequestException)
+        {
+            aviso = ex.Message;
+
+            saliendoAlMenu = false;
+
+            await RecargarAsync();
+        }
+        finally
+        {
+            if (Vigente(id))
+            {
+                decidiendo = false;
+                saliendoAlMenu = false;
+            }
         }
     }
 
     public async ValueTask DisposeAsync()
     {
         cerrada = true;
+
         Actual.Cambio -= AlElegirJugador;
+
         Sync.PartidaActualizada -= AlAnunciarCambioAsync;
+        Sync.SesionActualizada -= AlCambiarSesionAsync;
         Sync.ConexionCambio -= RecargarAsync;
+
         await Sync.DisposeAsync();
     }
 }

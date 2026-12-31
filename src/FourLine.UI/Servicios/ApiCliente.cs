@@ -61,10 +61,38 @@ public sealed class ApiCliente
             ct);
     }
 
+    public Task<SesionDto> DecidirFinPartidaAsync(
+        string codigo,
+        Guid idPartidaTerminada,
+        string decision,
+        CancellationToken ct = default)
+    {
+        return EnviarAsync<SesionDto>(
+            HttpMethod.Post,
+            $"api/sesiones/{Uri.EscapeDataString(codigo)}/decidir/{idPartidaTerminada}",
+            new DecisionFinPartidaRequest(decision),
+            ct);
+    }
+
     /// <summary>HU-10: reemplaza el plan de la sala (solo el creador).</summary>
     public Task<SesionDto> CambiarPlanAsync(string codigo, PlanRequest plan, CancellationToken ct = default)
     {
         return EnviarAsync<SesionDto>(HttpMethod.Put, $"api/sesiones/{Uri.EscapeDataString(codigo)}/plan", plan, ct);
+    }
+
+    /// <summary>
+    /// HU-11: solicita iniciar la siguiente partida.
+    /// </summary>
+    public Task<SesionDto> ContinuarPartidaAsync(
+        string codigo,
+        Guid idPartidaTerminada,
+        CancellationToken ct = default)
+    {
+        return EnviarAsync<SesionDto>(
+            HttpMethod.Post,
+            $"api/sesiones/{Uri.EscapeDataString(codigo)}/continuar/{idPartidaTerminada}",
+            null,
+            ct);
     }
 
     public Task<EstadoPartidaDto> ObtenerPartidaAsync(Guid idPartida, CancellationToken ct = default)

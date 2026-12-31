@@ -13,5 +13,34 @@ public partial class FourLineDbContext
         modelBuilder.Entity<EstadoPartidum>()
             .Property(e => e.Version)
             .IsConcurrencyToken();
-    }
+
+        var partida = modelBuilder.Entity<Partidum>();
+
+        partida.Property(e => e.DecisionPosicion1)
+            .HasColumnName("decision_posicion_1");
+
+        partida.Property(e => e.DecisionPosicion2)
+            .HasColumnName("decision_posicion_2");
+
+        partida.Property(e => e.IdPartidaOrigen)
+            .HasColumnName("id_partida_origen");
+
+        partida.HasIndex(e => e.IdPartidaOrigen)
+            .IsUnique();
+
+        partida.HasOne<Partidum>()
+            .WithMany()
+            .HasForeignKey(e => new
+            {
+                e.IdSesion,
+                e.IdPartidaOrigen
+            })
+            .HasPrincipalKey(e => new
+            {
+                e.IdSesion,
+                e.IdPartida
+            })
+            .OnDelete(DeleteBehavior.ClientSetNull)
+            .HasConstraintName("partida_origen_fk");
+            }
 }
