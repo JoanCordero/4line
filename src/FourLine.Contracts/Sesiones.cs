@@ -21,10 +21,10 @@ public sealed record ParticipanteDto(
     string NombreUsuario,
     int Posicion,
     bool Confirmado,
-    bool SuspensionConfirmada = false);
+    bool SuspensionConfirmada = false,
+    bool ReanudacionConfirmada = false);
 
-public sealed record SuspensionRequest(
-    bool Aceptar);
+public sealed record ReanudacionRequest(bool Aceptar);
 
 public sealed record SesionDto(
     Guid IdSesion,
@@ -51,3 +51,5 @@ public sealed record SesionDto(
 /// partida, incluye el estado confirmado para que el cliente se corrija.
 /// </summary>
 public sealed record ErrorDto(string Codigo, string Mensaje);
+
+public sealed record SuspensionRequest(bool Aceptar);

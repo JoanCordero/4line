@@ -59,6 +59,20 @@
             </button>
         </form>
 
+        <div class="fl-card">
+            <h2>Mis sesiones</h2>
+
+            <p class="fl-muted">
+                Recupera tus sesiones en curso o suspendidas.
+            </p>
+
+            <button type="button"
+                    class="fl-button"
+                    @onclick="AbrirMisSesiones">
+                Ver mis sesiones
+            </button>
+        </div>
+
         @if (error is not null)
         {
             <p class="fl-error" role="alert">@error</p>
@@ -114,4 +128,9 @@
     }
 
     public void Dispose() => Actual.Cambio -= Refrescar;
+
+    private void AbrirMisSesiones()
+    {
+        Nav.NavigateTo("mis-sesiones");
+    }
 }

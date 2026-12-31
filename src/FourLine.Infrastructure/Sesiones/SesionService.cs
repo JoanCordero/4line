@@ -146,6 +146,30 @@ public sealed class SesionService
         return ADto(sesion);
     }
 
+    public async Task<SesionDto> ObtenerParaJugadorAsync(
+        string codigo,
+        Guid idJugador,
+        CancellationToken ct = default)
+    {
+        await ObtenerJugadorAsync(idJugador, ct);
+
+        var sesion = await ObtenerAsync(codigo, ct);
+
+        bool esParticipante = sesion.Participantes.Any(
+            p => p.IdJugador == idJugador);
+
+        if (!esParticipante
+            && sesion.Estado != EstadosSesion.EnEspera)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Prohibido,
+                "no_participante",
+                "No tienes acceso a esta sesion.");
+        }
+
+        return sesion;
+    }
+
     /// <summary>
     /// CA-06.1: con un codigo valido y una sesion disponible, el segundo
     /// jugador ocupa la plaza 2. CA-06.2: no se incorpora un tercero.
@@ -495,62 +519,6 @@ public sealed class SesionService
     sesion.Estado = EstadosSesion.EnCurso;
 }
 
-    public async Task<SesionDto> SolicitarSuspensionAsync(
-        string codigo,
-        Guid idJugador,
-        bool aceptar,
-        CancellationToken ct = default)
-    {
-        await using var transaccion =
-            await db.Database.BeginTransactionAsync(ct);
-
-        var sesion = await CargarParaActualizarAsync(codigo, ct);
-
-        var participante = sesion.Participantes
-            .SingleOrDefault(p => p.IdJugador == idJugador)
-            ?? throw new ReglaNegocioException(
-                TipoError.Prohibido,
-                "no_participante",
-                "El jugador no pertenece a esta sesion.");
-
-        // Una confirmación repetida no cambia el resultado.
-        if (sesion.Estado == EstadosSesion.Suspendida && aceptar)
-            return ADto(sesion);
-
-        if (sesion.Estado != EstadosSesion.EnCurso)
-        {
-            throw new ReglaNegocioException(
-                TipoError.Conflicto,
-                "sesion_no_disponible",
-                "Solo se pueden suspender sesiones en curso.");
-        }
-
-        if (aceptar)
-        {
-            participante.SuspensionConfirmada = true;
-
-            if (sesion.Participantes.Count == 2
-                && sesion.Participantes.All(
-                    p => p.SuspensionConfirmada))
-            {
-                sesion.Estado = EstadosSesion.Suspendida;
-            }
-        }
-        else
-        {
-            // Rechazar o cancelar la solicitud.
-            foreach (var jugador in sesion.Participantes)
-            {
-                jugador.SuspensionConfirmada = false;
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-        await transaccion.CommitAsync(ct);
-
-        return await ObtenerAsync(sesion.CodSesion, ct);
-    }
-
     private void ValidarPlan(PlanRequest plan)
     {
         if (plan.Bloques is not { Count: > 0 })
@@ -734,6 +702,145 @@ public sealed class SesionService
             p.IdJugadorNavigation?.NombreUsuario ?? string.Empty,
             p.Posicion,
             p.Confirmado,
-            p.SuspensionConfirmada);
+            p.SuspensionConfirmada,
+            p.ReanudacionConfirmada);
+    }
+
+    public async Task<IReadOnlyList<SesionDto>>
+        ListarNoFinalizadasAsync(
+            Guid idJugador,
+            CancellationToken ct = default)
+    {
+        await ObtenerJugadorAsync(idJugador, ct);
+
+        var sesiones = await db.Sesions
+            .AsNoTracking()
+            .Include(s => s.Participantes)
+                .ThenInclude(p => p.IdJugadorNavigation)
+            .Include(s => s.Partida)
+                .ThenInclude(p => p.IdJuegoNavigation)
+            .Where(s => s.Participantes.Any(
+                p => p.IdJugador == idJugador))
+            .Where(s =>
+                s.Estado != EstadosSesion.Finalizada
+                && s.Estado != EstadosSesion.Cancelada)
+            .OrderByDescending(s => s.FechaCreacion)
+            .ToListAsync(ct);
+
+        return sesiones.Select(s => ADto(s)).ToList();
+    }
+
+    public async Task<SesionDto> SolicitarSuspensionAsync(
+        string codigo,
+        Guid idJugador,
+        bool aceptar,
+        CancellationToken ct = default)
+    {
+        await using var transaccion =
+            await db.Database.BeginTransactionAsync(ct);
+
+        var sesion = await CargarParaActualizarAsync(codigo, ct);
+
+        var participante = sesion.Participantes
+            .SingleOrDefault(p => p.IdJugador == idJugador)
+            ?? throw new ReglaNegocioException(
+                TipoError.Prohibido,
+                "no_participante",
+                "El jugador no pertenece a esta sesion.");
+
+        if (sesion.Estado == EstadosSesion.Suspendida && aceptar)
+            return ADto(sesion);
+
+        if (sesion.Estado != EstadosSesion.EnCurso)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "sesion_no_disponible",
+                "Solo se pueden suspender sesiones en curso.");
+        }
+
+        if (aceptar)
+        {
+            participante.SuspensionConfirmada = true;
+
+            if (sesion.Participantes.Count == 2
+                && sesion.Participantes.All(
+                    p => p.SuspensionConfirmada))
+            {
+                sesion.Estado = EstadosSesion.Suspendida;
+            }
+        }
+        else
+        {
+            foreach (var jugador in sesion.Participantes)
+            {
+                jugador.SuspensionConfirmada = false;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaccion.CommitAsync(ct);
+
+        return await ObtenerAsync(sesion.CodSesion, ct);
+    }
+
+    public async Task<SesionDto> ReanudarAsync(
+        string codigo,
+        Guid idJugador,
+        bool aceptar,
+        CancellationToken ct = default)
+    {
+        await using var transaccion =
+            await db.Database.BeginTransactionAsync(ct);
+
+        var sesion = await CargarParaActualizarAsync(codigo, ct);
+
+        var participante = sesion.Participantes
+            .SingleOrDefault(p => p.IdJugador == idJugador)
+            ?? throw new ReglaNegocioException(
+                TipoError.Prohibido,
+                "no_participante",
+                "El jugador no pertenece a esta sesion.");
+
+        if (sesion.Estado == EstadosSesion.EnCurso && aceptar)
+            return ADto(sesion);
+
+        if (sesion.Estado != EstadosSesion.Suspendida)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "sesion_no_suspendida",
+                "La sesion no esta suspendida.");
+        }
+
+        if (aceptar)
+        {
+            participante.ReanudacionConfirmada = true;
+
+            if (sesion.Participantes.Count == 2
+                && sesion.Participantes.All(
+                    p => p.ReanudacionConfirmada))
+            {
+                sesion.Estado = EstadosSesion.EnCurso;
+
+                foreach (var jugador in sesion.Participantes)
+                {
+                    jugador.SuspensionConfirmada = false;
+                    jugador.ReanudacionConfirmada = false;
+                }
+            }
+        }
+        else
+        {
+            foreach (var jugador in sesion.Participantes)
+            {
+                jugador.ReanudacionConfirmada = false;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaccion.CommitAsync(ct);
+
+        return await ObtenerAsync(sesion.CodSesion, ct);
     }
 }

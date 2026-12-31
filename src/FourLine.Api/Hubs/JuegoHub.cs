@@ -1,3 +1,4 @@
+using FourLine.Infrastructure;
 using FourLine.Contracts;
 using FourLine.Infrastructure.Partidas;
 using FourLine.Infrastructure.Sesiones;
@@ -14,10 +15,13 @@ namespace FourLine.Api.Hubs;
 public sealed class JuegoHub : Hub
 {
     private readonly PartidaService partidas;
-
-    public JuegoHub(PartidaService partidas)
+    private readonly SesionService sesiones;
+    public JuegoHub(
+        PartidaService partidas,
+        SesionService sesiones)
     {
         this.partidas = partidas;
+        this.sesiones = sesiones;
     }
 
     public static string GrupoPartida(Guid idPartida) => $"partida-{idPartida}";
@@ -36,8 +40,27 @@ public sealed class JuegoHub : Hub
     }
 
     [HubMethodName(SincronizacionHub.MetodoSeguirSesion)]
-    public Task SeguirSesion(string codigo)
+    public async Task SeguirSesion(string codigo)
     {
-        return Groups.AddToGroupAsync(Context.ConnectionId, GrupoSesion(codigo));
+        var idJugador = IdentidadPrueba.DesdeHub(Context);
+
+        if (idJugador is null)
+            throw new HubException("Jugador no identificado.");
+
+        try
+        {
+            await sesiones.ObtenerParaJugadorAsync(
+                codigo,
+                idJugador.Value,
+                Context.ConnectionAborted);
+        }
+        catch (ReglaNegocioException ex)
+        {
+            throw new HubException(ex.Message);
+        }
+
+        await Groups.AddToGroupAsync(
+            Context.ConnectionId,
+            GrupoSesion(codigo));
     }
 }

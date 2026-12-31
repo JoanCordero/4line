@@ -6,12 +6,7 @@ namespace FourLine.Infrastructure.Persistence;
 public partial class FourLineDbContext
 {
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
-    {   
-
-        modelBuilder.Entity<Participante>()
-            .Property(e => e.SuspensionConfirmada)
-            .HasColumnName("suspension_confirmada")
-            .HasDefaultValue(false);
+    {
         // HU-04: la version del estado es el token de concurrencia.
         // Si dos solicitudes leen la misma version, solo la primera
         // puede guardar; la segunda recibe DbUpdateConcurrencyException.
@@ -47,5 +42,16 @@ public partial class FourLineDbContext
             })
             .OnDelete(DeleteBehavior.ClientSetNull)
             .HasConstraintName("partida_origen_fk");
+
+
+            modelBuilder.Entity<Participante>()
+                .Property(e => e.SuspensionConfirmada)
+                .HasColumnName("suspension_confirmada")
+                .HasDefaultValue(false);
+                
+            modelBuilder.Entity<Participante>()
+                .Property(e => e.ReanudacionConfirmada)
+                .HasColumnName("reanudacion_confirmada")
+                .HasDefaultValue(false);
             }
 }
