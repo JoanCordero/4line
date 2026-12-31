@@ -20,7 +20,11 @@ public sealed record ParticipanteDto(
     Guid IdJugador,
     string NombreUsuario,
     int Posicion,
-    bool Confirmado);
+    bool Confirmado,
+    bool SuspensionConfirmada = false);
+
+public sealed record SuspensionRequest(
+    bool Aceptar);
 
 public sealed record SesionDto(
     Guid IdSesion,

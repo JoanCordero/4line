@@ -25,7 +25,8 @@ public sealed record EstadoPartidaDto(
     int CantidadPartidas = 1,
     int PartidasPendientes = 0,
     Guid? IdPartidaActual = null,
-    IReadOnlyList<MarcadorJugadorDto>? Marcador = null);
+    IReadOnlyList<MarcadorJugadorDto>? Marcador = null,
+    string EstadoSesion = EstadosSesion.EnCurso);
     
 public sealed record MarcadorJugadorDto(
     int Posicion,
@@ -53,7 +54,8 @@ public enum ResultadoJugada
     Invalida,
     PartidaFinalizada,
     NoParticipante,
-    NoEncontrada
+    NoEncontrada,
+    SesionNoDisponible
 }
 
 public sealed record JugadaResponse(

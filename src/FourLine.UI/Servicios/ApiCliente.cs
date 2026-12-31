@@ -95,6 +95,18 @@ public sealed class ApiCliente
             ct);
     }
 
+    public Task<SesionDto> SolicitarSuspensionAsync(
+        string codigo,
+        bool aceptar,
+        CancellationToken ct = default)
+    {
+        return EnviarAsync<SesionDto>(
+            HttpMethod.Post,
+            $"api/sesiones/{Uri.EscapeDataString(codigo)}/suspension",
+            new SuspensionRequest(aceptar),
+            ct);
+    }
+
     public Task<EstadoPartidaDto> ObtenerPartidaAsync(Guid idPartida, CancellationToken ct = default)
     {
         return EnviarAsync<EstadoPartidaDto>(HttpMethod.Get, $"api/partidas/{idPartida}", null, ct);

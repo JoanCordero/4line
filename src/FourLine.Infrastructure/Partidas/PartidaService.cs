@@ -34,6 +34,24 @@ public sealed class PartidaService
 
     private DateTime Ahora => reloj.GetUtcNow().UtcDateTime;
 
+
+    private async Task BloquearSesionYPartidaAsync(
+        Guid idPartida,
+        CancellationToken ct)
+    {
+        var idSesion = await db.Partida
+            .AsNoTracking()
+            .Where(p => p.IdPartida == idPartida)
+            .Select(p => (Guid?)p.IdSesion)
+            .SingleOrDefaultAsync(ct)
+            ?? throw new ReglaNegocioException(
+                TipoError.NoEncontrado,
+                "partida_no_encontrada",
+                "No existe la partida.");
+
+        await db.BloquearSesionAsync(idSesion, ct);
+        await db.BloquearEstadoPartidaAsync(idPartida, ct);
+    }
     /// <summary>
     /// Estado vigente de la partida. Solo lo pueden consultar sus participantes.
     /// </summary>
@@ -95,7 +113,7 @@ public sealed class PartidaService
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
-        await db.BloquearEstadoPartidaAsync(idPartida, ct);
+        await BloquearSesionYPartidaAsync(idPartida, ct);
 
         var (partida, estado) = await CargarAsync(idPartida, seguimiento: true, ct);
 
@@ -137,6 +155,14 @@ public sealed class PartidaService
             return new JugadaResponse(
                 ResultadoJugada.PartidaFinalizada,
                 "La partida ya termino.",
+                await ADtoAsync(partida, estado, ct));
+        }
+
+        if (partida.IdSesionNavigation.Estado != EstadosSesion.EnCurso)
+        {
+            return new JugadaResponse(
+                ResultadoJugada.SesionNoDisponible,
+                "La sesion no esta en curso.",
                 await ADtoAsync(partida, estado, ct));
         }
 
@@ -223,7 +249,7 @@ public sealed class PartidaService
         {
             await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
-            await db.BloquearEstadoPartidaAsync(idPartida, ct);
+            await BloquearSesionYPartidaAsync(idPartida, ct);
 
             var (partida, estado) = await CargarAsync(idPartida, seguimiento: true, ct);
             ValidarParticipante(partida, idJugador);
@@ -231,7 +257,9 @@ public sealed class PartidaService
             var turno = partida.IdSesionNavigation.Participantes
                 .SingleOrDefault(p => p.IdParticipante == estado.IdParticipanteTurno);
 
-            if (partida.Estado != EstadosPartida.EnCurso || turno is null)
+            if (partida.Estado != EstadosPartida.EnCurso || turno is null
+            || partida.IdSesionNavigation.Estado != EstadosSesion.EnCurso
+            || turno is null)
                 return (await ADtoAsync(partida, estado, ct), false);
 
             var ahora = Ahora;
@@ -458,7 +486,8 @@ public sealed class PartidaService
             PartidasPendientes: plan.Count(
                 p => p.Estado == EstadosPartida.Pendiente),
             IdPartidaActual: partidaActual?.IdPartida,
-            Marcador: marcador);
+            Marcador: marcador,
+            EstadoSesion: partida.IdSesionNavigation.Estado);
 
         return motores.Obtener(juego).Publicar(publico, estado.Tablero, Ahora);
     }
