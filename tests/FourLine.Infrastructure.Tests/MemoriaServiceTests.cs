@@ -241,4 +241,36 @@ public class MemoriaServiceTests
 
         Assert.Equal(TipoError.Prohibido, ex.Tipo);
     }
+
+    [Fact]
+    public async Task Suspension_ImpideResolverCartasPendientes()
+    {
+        var partida = await IniciarMemoriaAsync();
+
+        await Elegir(partida, Joan, 1);
+
+        var respuesta = await Elegir(partida, Joan, 3);
+        var antes = respuesta.Estado!;
+
+        await new SesionService(new FourLineDbContext(opciones))
+            .SolicitarSuspensionAsync(
+                antes.CodigoSesion, Joan, true);
+
+        await new SesionService(new FourLineDbContext(opciones))
+            .SolicitarSuspensionAsync(
+                antes.CodigoSesion, Jimena, true);
+
+        reloj.Avanzar(MotorMemoria.TiempoVisible);
+
+        var (despues, cambio) =
+            await Servicio().ResolverAsync(partida, Jimena);
+
+        Assert.False(cambio);
+        Assert.Equal(EstadosSesion.Suspendida, despues.EstadoSesion);
+        Assert.Equal(antes.Version, despues.Version);
+        Assert.Equal(antes.TurnoPosicion, despues.TurnoPosicion);
+
+        Assert.Equal(2, despues.Memoria!.Cartas.Count(
+            c => c.Estado == EstadosCarta.Visible));
+    }
 }

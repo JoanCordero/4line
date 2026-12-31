@@ -33,7 +33,7 @@ else
             Memoria="estado.Memoria"
             PlayerOne="@Nombre(1)"
             PlayerTwo="@Nombre(2)"
-            CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
+            CurrentPlayer="@(TableroBloqueado ? 0 : estado.TurnoPosicion ?? 0)"
             LocalPlayer="MiPosicion"
             Winner="estado.GanadorPosicion"
             IsDraw="estado.Empate"
@@ -48,7 +48,7 @@ else
             Cells="estado.Tablero"
             PlayerOne="@Nombre(1)"
             PlayerTwo="@Nombre(2)"
-            CurrentPlayer="@(enviando ? 0 : estado.TurnoPosicion ?? 0)"
+            CurrentPlayer="@(TableroBloqueado ? 0 : estado.TurnoPosicion ?? 0)"
             LocalPlayer="MiPosicion"
             Winner="estado.GanadorPosicion"
             IsDraw="estado.Empate"
@@ -56,6 +56,67 @@ else
             GameNumber="estado.NumeroPartida"
             TotalGames="estado.CantidadPartidas"
             ColumnSelected="JugarAsync" />
+    }
+
+    @if (estado.EstadoSesion == EstadosSesion.Suspendida)
+    {
+        <section class="fl-page">
+            <div class="fl-card">
+                <h2>Sesión suspendida</h2>
+
+                <p>El progreso de la sesión se ha guardado.</p>
+
+                <button class="fl-button"
+                        @onclick="VolverAlMenu">
+                    Volver al menú
+                </button>
+            </div>
+        </section>
+    }
+    else if (estado.EstadoSesion == EstadosSesion.EnCurso)
+    {
+        <section class="fl-page">
+            <div class="fl-card">
+
+                @if (MiSolicitudSuspension)
+                {
+                    <p>Esperando la confirmación del otro jugador.</p>
+
+                    <button class="fl-button"
+                            disabled="@(suspendiendo || decidiendo)"
+                            @onclick="() => SolicitarSuspensionAsync(false)">
+                        Cancelar solicitud
+                    </button>
+                }
+                else if (RivalSolicitoSuspension)
+                {
+                    <h2>Solicitud de suspensión</h2>
+
+                    <p>El otro jugador desea suspender la sesión.</p>
+
+                    <button class="fl-button"
+                            disabled="@(suspendiendo || decidiendo)"
+                            @onclick="() => SolicitarSuspensionAsync(true)">
+                        Aceptar
+                    </button>
+
+                    <button class="fl-button"
+                            disabled="@(suspendiendo || decidiendo)"
+                            @onclick="() => SolicitarSuspensionAsync(false)">
+                        Rechazar
+                    </button>
+                }
+                else
+                {
+                    <button class="fl-button"
+                            disabled="@(suspendiendo || decidiendo)"
+                            @onclick="() => SolicitarSuspensionAsync(true)">
+                        Suspender sesión
+                    </button>
+                }
+
+            </div>
+        </section>
     }
 
     @if (estado.Marcador is { Count: > 0 })
@@ -82,7 +143,8 @@ else
         </section>
     }
 
-    @if (estado.Estado == EstadosPartida.Finalizada)
+    @if (estado.Estado == EstadosPartida.Finalizada 
+        && estado.EstadoSesion != EstadosSesion.Suspendida)
     {
         @if (sesion is not null)
         {
@@ -295,7 +357,8 @@ else
 
         estado = nuevo;
 
-        if (nuevo.Memoria?.MsParaOcultar is int ms
+        if (nuevo.EstadoSesion == EstadosSesion.EnCurso
+            && nuevo.Memoria?.MsParaOcultar is int ms
             && versionPorOcultar != nuevo.Version)
         {
             versionPorOcultar = nuevo.Version;
@@ -314,7 +377,9 @@ else
         {
             await Task.Delay(espera + 100);
 
-            if (!Vigente(id) || estado?.Version != version)
+            if (!Vigente(id) 
+                || estado?.Version != version
+                || estado?.EstadoSesion != EstadosSesion.EnCurso)
                 return;
 
             try
@@ -352,7 +417,7 @@ else
     private async Task EnviarAsync(
         Func<int, Task<JugadaResponse>> enviar)
     {
-        if (estado is null || enviando)
+        if (estado is null || TableroBloqueado)
             return;
 
         Guid id = IdPartida;
@@ -387,6 +452,43 @@ else
             if (Vigente(id))
                 enviando = false;
         }
+    }
+
+    private async Task SolicitarSuspensionAsync(bool aceptar)
+    {
+        if (estado is null || suspendiendo || decidiendo
+            || estado.EstadoSesion != EstadosSesion.EnCurso)
+            return;
+
+        Guid id = IdPartida;
+
+        suspendiendo = true;
+        aviso = null;
+
+        try
+        {
+            await Api.SolicitarSuspensionAsync(
+                estado.CodigoSesion,
+                aceptar);
+
+            if (Vigente(id))
+                await RecargarAsync();
+        }
+        catch (Exception ex)
+            when (ex is ApiException or HttpRequestException)
+        {
+            aviso = ex.Message;
+        }
+        finally
+        {
+            if (Vigente(id))
+                suspendiendo = false;
+        }
+    }
+
+    private void VolverAlMenu()
+    {
+        Nav.NavigateTo("/");
     }
 
     private async Task DecidirAsync(string decision)
@@ -460,4 +562,20 @@ else
 
         await Sync.DisposeAsync();
     }
+
+    private bool suspendiendo;
+
+    private bool MiSolicitudSuspension =>
+        estado?.Participantes.Any(p =>
+            p.Posicion == MiPosicion
+            && p.SuspensionConfirmada) == true;
+
+    private bool RivalSolicitoSuspension =>
+        estado?.Participantes.Any(p =>
+            p.Posicion != MiPosicion
+            && p.SuspensionConfirmada) == true;
+
+    private bool TableroBloqueado =>
+        enviando || suspendiendo
+        || estado?.EstadoSesion != EstadosSesion.EnCurso;
 }

@@ -221,6 +221,38 @@ public static class JuegoEndpoints
             return Results.Ok(sesion);
         });
 
+        // HU-12: suspensión de sesiones por mutuo acuerdo.
+        api.MapPost("/sesiones/{codigo}/suspension", async (
+            string codigo,
+            SuspensionRequest solicitud,
+            HttpContext http,
+            SesionService sesiones,
+            IHubContext<JuegoHub> hub,
+            CancellationToken ct) =>
+        {
+            if (IdentidadPrueba.DesdeHttp(http) is not Guid idJugador)
+                return SinIdentidad();
+
+            var sesion = await sesiones.SolicitarSuspensionAsync(
+                codigo,
+                idJugador,
+                solicitud.Aceptar,
+                ct);
+
+            await AnunciarSesionAsync(hub, sesion);
+
+            if (sesion.IdPartidaActual is Guid idPartida)
+            {
+                await hub.Clients
+                    .Group(JuegoHub.GrupoPartida(idPartida))
+                    .SendAsync(
+                        SincronizacionHub.EventoSesionActualizada,
+                        sesion.Codigo);
+            }
+
+            return Results.Ok(sesion);
+        });
+
         return app;
     }
 

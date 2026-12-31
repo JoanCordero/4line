@@ -495,6 +495,62 @@ public sealed class SesionService
     sesion.Estado = EstadosSesion.EnCurso;
 }
 
+    public async Task<SesionDto> SolicitarSuspensionAsync(
+        string codigo,
+        Guid idJugador,
+        bool aceptar,
+        CancellationToken ct = default)
+    {
+        await using var transaccion =
+            await db.Database.BeginTransactionAsync(ct);
+
+        var sesion = await CargarParaActualizarAsync(codigo, ct);
+
+        var participante = sesion.Participantes
+            .SingleOrDefault(p => p.IdJugador == idJugador)
+            ?? throw new ReglaNegocioException(
+                TipoError.Prohibido,
+                "no_participante",
+                "El jugador no pertenece a esta sesion.");
+
+        // Una confirmación repetida no cambia el resultado.
+        if (sesion.Estado == EstadosSesion.Suspendida && aceptar)
+            return ADto(sesion);
+
+        if (sesion.Estado != EstadosSesion.EnCurso)
+        {
+            throw new ReglaNegocioException(
+                TipoError.Conflicto,
+                "sesion_no_disponible",
+                "Solo se pueden suspender sesiones en curso.");
+        }
+
+        if (aceptar)
+        {
+            participante.SuspensionConfirmada = true;
+
+            if (sesion.Participantes.Count == 2
+                && sesion.Participantes.All(
+                    p => p.SuspensionConfirmada))
+            {
+                sesion.Estado = EstadosSesion.Suspendida;
+            }
+        }
+        else
+        {
+            // Rechazar o cancelar la solicitud.
+            foreach (var jugador in sesion.Participantes)
+            {
+                jugador.SuspensionConfirmada = false;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaccion.CommitAsync(ct);
+
+        return await ObtenerAsync(sesion.CodSesion, ct);
+    }
+
     private void ValidarPlan(PlanRequest plan)
     {
         if (plan.Bloques is not { Count: > 0 })
@@ -677,6 +733,7 @@ public sealed class SesionService
             p.IdJugador,
             p.IdJugadorNavigation?.NombreUsuario ?? string.Empty,
             p.Posicion,
-            p.Confirmado);
+            p.Confirmado,
+            p.SuspensionConfirmada);
     }
 }
